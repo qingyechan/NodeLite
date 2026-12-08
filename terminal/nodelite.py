@@ -26,7 +26,7 @@ from protocols import (
     valid_sub_url,
 )
 
-VERSION = '0.3.2'
+VERSION = '0.3.3'
 
 
 def ask(label, default=''):
@@ -352,9 +352,13 @@ def subscription_menu():
           '  4. 重置订阅访问令牌（所有旧令牌与历史迁移令牌立即 404 失效）\n'
           '  5. 关闭公网订阅服务（仅使用文件导出）\n'
           '  6. 使用【第三方机场订阅】中转连接本机 VPS（替代 CF 免费限速 IP，速度更快）\n'
+          '  7. 设置套餐流量与到期时间（在 FlClash 中显示到期日期和流量进度条）\n'
           '  0. 返回主菜单')
     choice = ask('选择操作', '1' if not cfg.get('enabled') else '0')
     if choice == '0':
+        return
+    if choice == '7':
+        configure_billing_flow()
         return
     if choice == '6':
         add_airport_relay_flow()
@@ -391,7 +395,7 @@ def subscription_menu():
         print_sub_summary(updated)
         return
     if choice != '1':
-        raise ValueError('请输入 0–5。')
+        raise ValueError('请输入 0–7。')
 
     default_host = cfg.get('host') or settings.get('host') or detect_address()
     host = valid_sub_host(ask('订阅访问的公网 IP 或已解析域名', default_host))
@@ -434,6 +438,25 @@ def subscription_menu():
     print_sub_summary(result)
     if not rt.load_state()['nodes']:
         print('提示：当前还没有节点；创建第一个节点后订阅服务将自动启动并发布。')
+
+
+def configure_billing_flow():
+    print('\n设置订阅流量配额与到期时间（将在 FlClash 等客户端显示到期日期与流量进度条）：')
+    cur = rt._billing_userinfo()
+    if cur:
+        print('当前生效配置：' + cur)
+    if ask('清除现有套餐流量/到期显示？(yes/no)', 'no') == 'yes':
+        rt.clear_billing()
+        print('已清除套餐流量与到期时间显示。')
+        return
+    total_gb = float(ask('套餐月总流量（单位 GiB，1 TB 填 1024，500G 填 500）', '1024'))
+    used_gb = float(ask('当前商家面板已用流量（单位 GiB，新购填 0）', '0'))
+    expire = ask('服务器到期时间（如 2026-12-26 或 2026-12-26 16:36:42，留空则不显示到期）', '')
+    cycle_end = ask('下次流量重置日期（如 2026-12-25，留空则默认同到期日）', '')
+    track = ask('自动随网卡流量增量实时更新已用流量？(yes/no)', 'yes') == 'yes'
+    res = rt.save_billing(total_gb=total_gb, used_gb=used_gb, expire=expire, cycle_end=cycle_end, track_nic=track)
+    print('已保存并在订阅响应头生效：' + (res['userinfo'] or '(空)'))
+    print('在 FlClash 中刷新订阅即可看到到期时间与流量进度条。')
 
 
 def edit_node_port():
@@ -906,7 +929,7 @@ def main():
     parser = argparse.ArgumentParser(prog='nl', description='NodeLite（轻节点）中文终端节点管理；输入 nl 或 NL 打开菜单')
     parser.add_argument('action', nargs='?', default='menu',
                         choices=['menu', 'links', 'export', 'doctor', 'test', 'restart', 'add',
-                                 'port', 'sub', 'upgrade-core', 'legacy', 'rollback', 'external', 'update'])
+                                 'port', 'sub', 'billing', 'upgrade-core', 'legacy', 'rollback', 'external', 'update'])
     parser.add_argument('--protocol', choices=PROTOCOLS, default='vless')
     parser.add_argument('--host')
     parser.add_argument('--port', type=int)
@@ -940,6 +963,13 @@ def main():
     parser.add_argument('--include-third-party', action='store_true')
     parser.add_argument('--accept-self-signed', action='store_true')
     parser.add_argument('--udp-confirmed', action='store_true')
+    parser.add_argument('--total-gb', type=float)
+    parser.add_argument('--used-gb', type=float, default=0.0)
+    parser.add_argument('--expire', default='')
+    parser.add_argument('--cycle-end', default='')
+    parser.add_argument('--nic', default='')
+    parser.add_argument('--no-track-nic', action='store_true')
+    parser.add_argument('--clear', action='store_true')
     args = parser.parse_args()
     require_root()
     os.umask(0o077)
@@ -1033,6 +1063,21 @@ def main():
                 for a in cfg.get('airport_relays') or []
             ]
             print(json.dumps(cfg, ensure_ascii=False, indent=2))
+    elif args.action == 'billing':
+        if args.clear:
+            print(json.dumps(rt.clear_billing(), ensure_ascii=False, indent=2))
+        elif args.total_gb is None:
+            parser.error('billing 需要 --total-gb 总流量(GiB) [--used-gb 已用] [--expire YYYY-MM-DD] 或 --clear')
+        else:
+            res = rt.save_billing(
+                total_gb=args.total_gb,
+                used_gb=args.used_gb,
+                expire=args.expire,
+                cycle_end=args.cycle_end,
+                track_nic=not args.no_track_nic,
+                nic=args.nic,
+            )
+            print(json.dumps(res, ensure_ascii=False, indent=2))
     elif args.action == 'update':
         res = rt.self_update_from_github(installer_path=args.archive, sha256_text=args.sha256)
         print(json.dumps(res, ensure_ascii=False, indent=2))

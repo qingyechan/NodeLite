@@ -796,7 +796,7 @@ class V030OptimizationTests(unittest.TestCase):
                         install_dir=opt_dir,
                     )
                     self.assertTrue(res_real['updated'])
-                    self.assertEqual(res_real['currentVersion'], '0.3.2')
+                    self.assertEqual(res_real['currentVersion'], '0.3.3')
 
     def test_multi_client_subscription_user_agent_and_protocol_formats(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1160,6 +1160,80 @@ class V030OptimizationTests(unittest.TestCase):
                 finally:
                     server.shutdown()
                     server.server_close()
+
+    def test_billing_userinfo_header_and_live_nic_tracking(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/'nodelite'
+            proc_dev = Path(tmp)/'net_dev'
+            boot_file = Path(tmp)/'boot_id'
+            boot_file.write_text('boot-uuid-1\n', encoding='utf-8')
+            proc_dev.write_text(
+                "Inter-|   Receive | Transmit\n"
+                " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
+                "    lo: 100 1 0 0 0 0 0 0 100 1 0 0 0 0 0 0\n"
+                "  eth0: 1000000 10 0 0 0 0 0 0 2000000 10 0 0 0 0 0 0\n",
+                encoding='utf-8',
+            )
+            with patch.object(rt, 'ROOT', root), \
+                 patch.object(rt, 'CORE', Path(tmp)/'sing-box'), \
+                 patch.object(rt, 'checked', return_value=''), \
+                 patch.object(rt, 'service', return_value=True), \
+                 patch.object(rt, 'service_enabled', return_value=True), \
+                 patch.object(rt, 'enable_service'), \
+                 patch.object(rt, 'service_name', return_value=True), \
+                 patch.object(rt, 'enable_service_name'), \
+                 patch.object(rt, 'install_sub_unit'):
+                node = p.new_node('vless', '香港节点', '203.0.113.10', rt.free_tcp_port(), 63304, private_key='a'*43, public_key='b'*43)
+                rt.commit([node])
+                sub_port = rt.free_tcp_port()
+                cfg = rt.configure_subscription('203.0.113.10', sub_port, 57191, start_daemon=False)
+
+                saved = rt.save_billing(
+                    total_gb=1024,
+                    used_gb=20,
+                    expire='2099-12-26 16:36:42',
+                    cycle_end='2099-12-25 00:05:00',
+                    track_nic=True,
+                    nic='eth0',
+                    net_dev_path=proc_dev,
+                    boot_id_path=boot_file,
+                )
+                self.assertIn('total=1099511627776', saved['userinfo'])
+                self.assertIn('download=21474836480', saved['userinfo'])
+                self.assertIn('expire=', saved['userinfo'])
+
+                # Simulate +5000000 bytes on eth0 without restarting sub service
+                proc_dev.write_text(
+                    "Inter-|   Receive | Transmit\n"
+                    " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
+                    "  eth0: 3000000 10 0 0 0 0 0 0 5000000 10 0 0 0 0 0 0\n",
+                    encoding='utf-8',
+                )
+                live = rt._billing_userinfo(root, net_dev_path=proc_dev, boot_id_path=boot_file)
+                self.assertIn('download=21479836480', live)
+
+                # Verify HTTP subscription response includes Subscription-Userinfo header
+                server = rt.create_sub_server(root/'sub', bind='127.0.0.1', port=sub_port)
+                t = threading.Thread(target=server.serve_forever, daemon=True)
+                t.start()
+                try:
+                    c = http.client.HTTPConnection('127.0.0.1', sub_port, timeout=3)
+                    c.request('GET', f"/s/{cfg['token']}/flclash.yaml", headers={'User-Agent': 'FlClash/v0.9.3'})
+                    resp = c.getresponse()
+                    hdr = resp.getheader('Subscription-Userinfo')
+                    resp.read()
+                    c.close()
+                    self.assertEqual(resp.status, 200)
+                    self.assertIsNotNone(hdr)
+                    self.assertIn('total=1099511627776', hdr)
+                    self.assertIn('expire=', hdr)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+
+                # Clear billing removes header
+                rt.clear_billing()
+                self.assertEqual(rt._billing_userinfo(root), '')
 
 
 if __name__ == '__main__':

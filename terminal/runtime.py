@@ -705,11 +705,58 @@ def discover_legacy_sub_token():
     return ''
 
 
-def _billing_userinfo():
+def _parse_cn_datetime(raw):
+    from datetime import datetime, timedelta, timezone
+    text = str(raw or '').strip()
+    if not text:
+        return None
+    tz_cn = timezone(timedelta(hours=8))
+    if re.fullmatch(r'\d{4}-\d{2}-\d{2}', text):
+        return datetime.fromisoformat(text + 'T23:59:59+08:00')
+    if re.fullmatch(r'\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?', text):
+        norm = text.replace(' ', 'T')
+        if len(norm) == 16:
+            norm += ':00'
+        return datetime.fromisoformat(norm).replace(tzinfo=tz_cn)
+    dt = datetime.fromisoformat(text.replace('Z', '+00:00'))
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=tz_cn)
+
+
+def _read_nic_traffic(nic='', net_dev_path=None, boot_id_path=None):
+    dev_file = Path(net_dev_path or '/proc/net/dev')
+    boot_file = Path(boot_id_path or '/proc/sys/kernel/random/boot_id')
+    boot_id = ''
+    with contextlib.suppress(OSError):
+        boot_id = boot_file.read_text(encoding='utf-8').strip()
+    if not dev_file.is_file():
+        return None
+    skip_prefixes = ('lo', 'sit', 'tun', 'tap', 'wg', 'tailscale', 'docker', 'veth', 'br-')
+    best = None
+    for line in dev_file.read_text(encoding='utf-8', errors='replace').splitlines()[2:]:
+        if ':' not in line:
+            continue
+        iface, rest = line.split(':', 1)
+        iface = iface.strip()
+        parts = rest.split()
+        if len(parts) < 9:
+            continue
+        rx, tx = int(parts[0]), int(parts[8])
+        if nic:
+            if iface == nic:
+                return {'nic': iface, 'rx': rx, 'tx': tx, 'total': rx + tx, 'bootId': boot_id}
+        elif not iface.startswith(skip_prefixes):
+            cand = {'nic': iface, 'rx': rx, 'tx': tx, 'total': rx + tx, 'bootId': boot_id}
+            if best is None or cand['total'] > best['total']:
+                best = cand
+    return best
+
+
+def _billing_userinfo(base_root=None, net_dev_path=None, boot_id_path=None):
     try:
         from datetime import datetime, timezone
-        p = ROOT/'billing.json'
-        if not p.exists():
+        root_dir = Path(base_root) if base_root is not None else ROOT
+        p = root_dir/'billing.json'
+        if not p.exists() and root_dir == ROOT:
             # Older deployments stored provider billing separately from the node manager.
             p = Path('/etc/subprogress/billing.json')
         if not p.exists():
@@ -719,13 +766,75 @@ def _billing_userinfo():
         total, used = data.get('totalTrafficGb'), data.get('usedTrafficGb')
         end = datetime.fromisoformat(data['cycleEnd'].replace('Z', '+00:00'))
         if datetime.now(timezone.utc) < end and isinstance(total, (int, float)) and total > 0 and isinstance(used, (int, float)) and used >= 0:
-            fields.extend(['upload=0', 'download='+str(round(used*1073741824)), 'total='+str(round(total*1073741824))])
+            base_bytes = data.get('baseUsedBytes')
+            used_bytes = int(base_bytes) if isinstance(base_bytes, (int, float)) and base_bytes >= 0 else round(used * 1073741824)
+            if data.get('trackNic') and data.get('nic'):
+                nic_stat = _read_nic_traffic(data['nic'], net_dev_path=net_dev_path, boot_id_path=boot_id_path)
+                if nic_stat is not None:
+                    baseline = int(data.get('nicBaselineBytes') or 0)
+                    if nic_stat['bootId'] and nic_stat['bootId'] == data.get('bootId', '') and nic_stat['total'] >= baseline:
+                        used_bytes += nic_stat['total'] - baseline
+                    elif not data.get('bootId') and nic_stat['total'] >= baseline:
+                        used_bytes += nic_stat['total'] - baseline
+                    elif nic_stat['total'] > 0:
+                        used_bytes += nic_stat['total']
+            fields.extend(['upload=0', 'download='+str(max(0, round(used_bytes))), 'total='+str(round(total*1073741824))])
         expiry = data.get('expireTimestamp')
         if isinstance(expiry, int) and expiry > 0:
             fields.append('expire='+str(expiry))
         return '; '.join(fields)
     except Exception:
         return ''
+
+
+def save_billing(total_gb, used_gb=0.0, expire='', cycle_end='', track_nic=True, nic='',
+                 net_dev_path=None, boot_id_path=None, sync_sub=True):
+    """Save VPS traffic quota and expiry to billing.json for client Subscription-Userinfo headers."""
+    import math
+    total = float(total_gb)
+    used = float(used_gb)
+    if not math.isfinite(total) or total <= 0:
+        raise ValueError('总流量配额必须为大于 0 的数字（单位 GiB，1 TB 填 1024）')
+    if not math.isfinite(used) or used < 0:
+        raise ValueError('已用流量不能为负数（单位 GiB）')
+    exp_dt = _parse_cn_datetime(expire) if str(expire or '').strip() else None
+    cyc_dt = _parse_cn_datetime(cycle_end) if str(cycle_end or '').strip() else (exp_dt or _parse_cn_datetime('2099-12-31'))
+    if cyc_dt is None:
+        raise ValueError('流量重置时间格式不正确，请使用 YYYY-MM-DD 或 YYYY-MM-DD HH:MM:SS')
+    payload = {
+        'schema': 1,
+        'source': 'manual',
+        'checkedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'totalTrafficGb': total,
+        'usedTrafficGb': used,
+        'baseUsedBytes': round(used * 1073741824),
+        'cycleEnd': cyc_dt.astimezone().isoformat(),
+        'expireTimestamp': int(exp_dt.timestamp()) if exp_dt else 0,
+        'trackNic': bool(track_nic),
+    }
+    if track_nic:
+        nic_stat = _read_nic_traffic(nic, net_dev_path=net_dev_path, boot_id_path=boot_id_path)
+        if nic_stat is not None:
+            payload.update({
+                'nic': nic_stat['nic'],
+                'bootId': nic_stat['bootId'],
+                'nicBaselineBytes': nic_stat['total'],
+            })
+        else:
+            payload['trackNic'] = False
+    with lock():
+        write_json(ROOT/'billing.json', payload)
+        if sync_sub:
+            sync_subscription(manage_service=False)
+    return {'billing': payload, 'userinfo': _billing_userinfo(ROOT, net_dev_path=net_dev_path, boot_id_path=boot_id_path)}
+
+
+def clear_billing(sync_sub=True):
+    with lock():
+        (ROOT/'billing.json').unlink(missing_ok=True)
+        if sync_sub:
+            sync_subscription(manage_service=False)
+    return {'cleared': True}
 
 
 CF_FAST_IPS = [
@@ -1688,7 +1797,7 @@ class _SubRequestHandler(BaseHTTPRequestHandler):
                 extra['Profile-Title'] = 'base64:' + base64.b64encode(title.encode('utf-8')).decode('ascii')
                 if fmt == 'clash':
                     extra['Content-Disposition'] = f"attachment; filename=\"flclash.yaml\"; filename*=UTF-8''{quote(title)}.yaml"
-            info = meta.get('userinfo', '')
+            info = _billing_userinfo(sub_root.parent) or meta.get('userinfo', '')
             if isinstance(info, str) and info and USERINFO_RE.fullmatch(info):
                 extra['Subscription-Userinfo'] = info
             return self._reply(200, body, ctype, extra)
