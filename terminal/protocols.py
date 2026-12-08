@@ -545,6 +545,29 @@ def clash_proxy(n):
 
 MAIN_GROUP = '节点选择'
 AI_GROUP = 'AI与干净出口'
+RULESET_PLACEHOLDER = '__NODELITE_RULESET_BASE__'
+
+RULESET_SPECS = (
+    ('geosite-private', 'domain', 'geosite/private.mrs'),
+    ('geosite-apple-cn', 'domain', 'geosite/apple-cn.mrs'),
+    ('geosite-microsoft-cn', 'domain', 'geosite/microsoft@cn.mrs'),
+    ('geosite-steam-cn', 'domain', 'geosite/steam@cn.mrs'),
+    ('geosite-openai', 'domain', 'geosite/openai.mrs'),
+    ('geosite-anthropic', 'domain', 'geosite/anthropic.mrs'),
+    ('geosite-google-gemini', 'domain', 'geosite/google-gemini.mrs'),
+    ('geosite-google', 'domain', 'geosite/google.mrs'),
+    ('geosite-youtube', 'domain', 'geosite/youtube.mrs'),
+    ('geosite-github', 'domain', 'geosite/github.mrs'),
+    ('geosite-telegram', 'domain', 'geosite/telegram.mrs'),
+    ('geosite-netflix', 'domain', 'geosite/netflix.mrs'),
+    ('geosite-disney', 'domain', 'geosite/disney.mrs'),
+    ('geosite-tiktok', 'domain', 'geosite/tiktok.mrs'),
+    ('geosite-cn', 'domain', 'geosite/cn.mrs'),
+    ('geosite-geolocation-not-cn', 'domain', 'geosite/geolocation-!cn.mrs'),
+    ('geoip-private', 'ipcidr', 'geoip/private.mrs'),
+    ('geoip-cn', 'ipcidr', 'geoip/cn.mrs'),
+    ('geoip-telegram', 'ipcidr', 'geoip/telegram.mrs'),
+)
 
 AIRPORT_DNS_CONFIG = {
     'enable': True,
@@ -936,9 +959,12 @@ CHINA_DIRECT_RULES = (
     'DOMAIN-KEYWORD,wikipedia,节点选择',
     'DOMAIN-KEYWORD,pinterest,节点选择',
     'DOMAIN-KEYWORD,discord,节点选择',
-    'DOMAIN-KEYWORD,netflix,节点选择',
     'DOMAIN-KEYWORD,spotify,节点选择',
-    'DOMAIN-KEYWORD,amazon,节点选择',
+    'DOMAIN-SUFFIX,amazon.com,节点选择',
+    'DOMAIN-SUFFIX,amazon.co.jp,节点选择',
+    'DOMAIN-SUFFIX,amazon.co.uk,节点选择',
+    'DOMAIN-SUFFIX,amazonaws.com,节点选择',
+    'DOMAIN-SUFFIX,primevideo.com,节点选择',
     'DOMAIN-SUFFIX,huggingface.co,节点选择',
     'DOMAIN-SUFFIX,t.co,节点选择',
     'DOMAIN-SUFFIX,x.com,节点选择',
@@ -1505,14 +1531,159 @@ def build_relay_proxies(nodes, relay_chains=()):
     return relays
 
 
-def _build_clash_rules(has_relays=False):
-    ai_target = AI_GROUP if has_relays else MAIN_GROUP
+def _build_clash_rules(enable_ai_group=False):
+    ai_target = AI_GROUP if enable_ai_group else MAIN_GROUP
     if ai_target == AI_GROUP:
         return list(CHINA_DIRECT_RULES)
     return [r.replace(f',{AI_GROUP}', f',{MAIN_GROUP}') if r.endswith(f',{AI_GROUP}') else r for r in CHINA_DIRECT_RULES]
 
 
-def clash_config(nodes, relay_chains=(), airport_relays=(), local_nodes=()):
+def _build_mrs_dns_config():
+    dns = {k: (dict(v) if isinstance(v, dict) else (list(v) if isinstance(v, list) else v))
+           for k, v in AIRPORT_DNS_CONFIG.items()}
+    policy = dns['nameserver-policy']
+    cn_dns = ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query']
+    proxy_dns = f'https://dns.cloudflare.com/dns-query#{MAIN_GROUP}'
+    for key in ('geosite-private', 'geosite-cn', 'geosite-apple-cn', 'geosite-microsoft-cn', 'geosite-steam-cn'):
+        policy[f'rule-set:{key}'] = list(cn_dns)
+    for key in ('geosite-openai', 'geosite-anthropic', 'geosite-google-gemini', 'geosite-google',
+                'geosite-youtube', 'geosite-github', 'geosite-telegram', 'geosite-netflix',
+                'geosite-disney', 'geosite-tiktok', 'geosite-geolocation-not-cn'):
+        policy[f'rule-set:{key}'] = proxy_dns
+    return dns
+
+
+def _build_mrs_clash_rules(enable_ai_group=False):
+    ai_target = AI_GROUP if enable_ai_group else MAIN_GROUP
+    return [
+        # 1. System connectivity probes & localhost
+        'DOMAIN-SUFFIX,msftncsi.com,DIRECT',
+        'DOMAIN-SUFFIX,msftconnecttest.com,DIRECT',
+        'DOMAIN,captive.apple.com,DIRECT',
+        'DOMAIN,connectivitycheck.gstatic.com,DIRECT',
+        'DOMAIN,detectportal.firefox.com,DIRECT',
+        'DOMAIN,localhost,DIRECT',
+        'DOMAIN,services.googleapis.cn,节点选择',
+        'DOMAIN-SUFFIX,googleapis.cn,节点选择',
+        'DOMAIN,xn--ngstr-lra8j.com,节点选择',
+        'DOMAIN,safebrowsing.urlsec.qq.com,DIRECT',
+        'DOMAIN,safebrowsing.googleapis.com,DIRECT',
+        'DOMAIN,cn.bing.com,DIRECT',
+        # 2. Private / LAN domains & IP CIDRs (198.18.0.0/16 intentionally excluded)
+        'RULE-SET,geosite-private,DIRECT',
+        'DOMAIN-SUFFIX,local,DIRECT',
+        'DOMAIN-SUFFIX,localhost,DIRECT',
+        'DOMAIN-SUFFIX,lan,DIRECT',
+        'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
+        'IP-CIDR,100.64.0.0/10,DIRECT,no-resolve',
+        'IP-CIDR,127.0.0.0/8,DIRECT,no-resolve',
+        'IP-CIDR,169.254.0.0/16,DIRECT,no-resolve',
+        'IP-CIDR,172.16.0.0/12,DIRECT,no-resolve',
+        'IP-CIDR,192.168.0.0/16,DIRECT,no-resolve',
+        'IP-CIDR,224.0.0.0/4,DIRECT,no-resolve',
+        'IP-CIDR6,::1/128,DIRECT,no-resolve',
+        'IP-CIDR6,fc00::/7,DIRECT,no-resolve',
+        'IP-CIDR6,fe80::/10,DIRECT,no-resolve',
+        # 3. WebRTC STUN leak prevention (domain-only, keeps UDP 3478 LAN/Moonlight/Tailscale working)
+        'DOMAIN,stun.l.google.com,REJECT',
+        'DOMAIN,stun1.l.google.com,REJECT',
+        'DOMAIN,stun2.l.google.com,REJECT',
+        'DOMAIN,stun3.l.google.com,REJECT',
+        'DOMAIN,stun4.l.google.com,REJECT',
+        'DOMAIN,stun.cloudflare.com,REJECT',
+        'DOMAIN,stun.services.mozilla.com,REJECT',
+        'DOMAIN,global.stun.twilio.com,REJECT',
+        # 4. AI & streaming clean-exit services (precedes apple-cn / microsoft-cn / google)
+        f'DOMAIN-SUFFIX,copilot.microsoft.com,{ai_target}',
+        f'RULE-SET,geosite-openai,{ai_target}',
+        f'RULE-SET,geosite-anthropic,{ai_target}',
+        f'RULE-SET,geosite-google-gemini,{ai_target}',
+        f'DOMAIN-SUFFIX,openai.com,{ai_target}',
+        f'DOMAIN-SUFFIX,chatgpt.com,{ai_target}',
+        f'DOMAIN-SUFFIX,oaistatic.com,{ai_target}',
+        f'DOMAIN-SUFFIX,oaiusercontent.com,{ai_target}',
+        f'DOMAIN-SUFFIX,sora.com,{ai_target}',
+        f'DOMAIN-SUFFIX,anthropic.com,{ai_target}',
+        f'DOMAIN-SUFFIX,claude.ai,{ai_target}',
+        f'DOMAIN-SUFFIX,claude.com,{ai_target}',
+        f'DOMAIN-SUFFIX,gemini.google.com,{ai_target}',
+        f'DOMAIN-SUFFIX,aistudio.google.com,{ai_target}',
+        f'DOMAIN-SUFFIX,makersuite.google.com,{ai_target}',
+        f'DOMAIN-SUFFIX,generativelanguage.googleapis.com,{ai_target}',
+        f'DOMAIN-SUFFIX,notebooklm.google.com,{ai_target}',
+        f'DOMAIN-SUFFIX,labs.google,{ai_target}',
+        f'DOMAIN-SUFFIX,x.ai,{ai_target}',
+        f'DOMAIN-SUFFIX,grok.com,{ai_target}',
+        f'DOMAIN-SUFFIX,perplexity.ai,{ai_target}',
+        f'DOMAIN-SUFFIX,cursor.com,{ai_target}',
+        f'DOMAIN-SUFFIX,cursor.sh,{ai_target}',
+        f'DOMAIN-SUFFIX,cursor-cdn.com,{ai_target}',
+        f'RULE-SET,geosite-netflix,{ai_target}',
+        f'RULE-SET,geosite-disney,{ai_target}',
+        f'RULE-SET,geosite-tiktok,{ai_target}',
+        # 5. Apple / Microsoft / Steam CN CDN direct + overseas app store proxy
+        'DOMAIN-SUFFIX,apps.apple.com,节点选择',
+        'DOMAIN-SUFFIX,blobstore.apple.com,节点选择',
+        'DOMAIN,testflight.apple.com,节点选择',
+        'DOMAIN,sandbox.itunes.apple.com,节点选择',
+        'RULE-SET,geosite-apple-cn,DIRECT',
+        'RULE-SET,geosite-microsoft-cn,DIRECT',
+        'RULE-SET,geosite-steam-cn,DIRECT',
+        # 6. Mainland China direct (30k+ domains via .mrs + offline essential fallback)
+        'DOMAIN-SUFFIX,cn,DIRECT',
+        'DOMAIN-SUFFIX,xn--fiqs8s,DIRECT',
+        'DOMAIN-KEYWORD,-cn,DIRECT',
+        'RULE-SET,geosite-cn,DIRECT',
+        'DOMAIN-SUFFIX,qianwen.com,DIRECT',
+        'DOMAIN-SUFFIX,tongyi.com,DIRECT',
+        'DOMAIN-SUFFIX,qwen.ai,DIRECT',
+        'DOMAIN-SUFFIX,deepseek.com,DIRECT',
+        'DOMAIN-SUFFIX,kimi.com,DIRECT',
+        'DOMAIN-SUFFIX,moonshot.cn,DIRECT',
+        'DOMAIN-SUFFIX,doubao.com,DIRECT',
+        'DOMAIN-SUFFIX,volces.com,DIRECT',
+        'DOMAIN-SUFFIX,volcengine.com,DIRECT',
+        'DOMAIN-SUFFIX,zhipuai.cn,DIRECT',
+        'DOMAIN-SUFFIX,chatglm.cn,DIRECT',
+        'DOMAIN-SUFFIX,bigmodel.cn,DIRECT',
+        'DOMAIN-SUFFIX,yuanbao.tencent.com,DIRECT',
+        'DOMAIN-SUFFIX,yiyan.baidu.com,DIRECT',
+        'DOMAIN-SUFFIX,trae.com.cn,DIRECT',
+        'DOMAIN-SUFFIX,bilibili.com,DIRECT',
+        'DOMAIN-SUFFIX,bilivideo.com,DIRECT',
+        'DOMAIN-SUFFIX,hdslb.com,DIRECT',
+        'DOMAIN-SUFFIX,taobao.com,DIRECT',
+        'DOMAIN-SUFFIX,tmall.com,DIRECT',
+        'DOMAIN-SUFFIX,jd.com,DIRECT',
+        'DOMAIN-SUFFIX,pinduoduo.com,DIRECT',
+        'DOMAIN-SUFFIX,qq.com,DIRECT',
+        'DOMAIN-SUFFIX,weixin.com,DIRECT',
+        'DOMAIN-SUFFIX,wechat.com,DIRECT',
+        'DOMAIN-SUFFIX,servicewechat.com,DIRECT',
+        'DOMAIN-SUFFIX,zhihu.com,DIRECT',
+        'DOMAIN-SUFFIX,zhimg.com,DIRECT',
+        'DOMAIN-SUFFIX,baidu.com,DIRECT',
+        'DOMAIN-SUFFIX,meituan.com,DIRECT',
+        'DOMAIN-SUFFIX,xiaohongshu.com,DIRECT',
+        'DOMAIN-SUFFIX,douyin.com,DIRECT',
+        'DOMAIN-SUFFIX,163.com,DIRECT',
+        'DOMAIN-SUFFIX,12306.cn,DIRECT',
+        # 7. Overseas services & Telegram IPs
+        'RULE-SET,geosite-youtube,节点选择',
+        'RULE-SET,geosite-google,节点选择',
+        'RULE-SET,geosite-github,节点选择',
+        'RULE-SET,geosite-telegram,节点选择',
+        'RULE-SET,geosite-geolocation-not-cn,节点选择',
+        'RULE-SET,geoip-telegram,节点选择,no-resolve',
+        # 8. Real-IP fallback (no-resolve only on private, never on CN)
+        'RULE-SET,geoip-private,DIRECT,no-resolve',
+        'RULE-SET,geoip-cn,DIRECT',
+        'GEOIP,CN,DIRECT',
+        'MATCH,节点选择',
+    ]
+
+
+def clash_config(nodes, relay_chains=(), airport_relays=(), local_nodes=(), ruleset_base=''):
     # JSON is valid YAML 1.2; avoids PyYAML or a hand-written YAML serializer.
     base_proxies = [clash_proxy(n) for n in nodes]
     relay_proxies = build_relay_proxies(nodes, relay_chains)
@@ -1596,6 +1767,7 @@ def clash_config(nodes, relay_chains=(), airport_relays=(), local_nodes=()):
     relay_names = [p['name'] for p in relay_proxies] + [p['name'] for p in airport_relay_proxies]
     direct_names = [p['name'] for p in base_proxies]
     has_relays = bool(relay_names)
+    enable_ai_group = has_relays or len(names) >= 2
     if len(names) > 1:
         groups = [
             {'name': MAIN_GROUP, 'type': 'select', 'proxies': ['⚡ 自动优选最快', '🛡️ 故障转移'] + names + ['DIRECT']},
@@ -1608,11 +1780,12 @@ def clash_config(nodes, relay_chains=(), airport_relays=(), local_nodes=()):
         groups = [
             {'name': MAIN_GROUP, 'type': 'select', 'proxies': (names + ['DIRECT']) if names else ['DIRECT']},
         ]
-    if has_relays:
-        ai_proxies = relay_names + [MAIN_GROUP] + direct_names
+    if enable_ai_group:
+        ai_proxies = (relay_names + [MAIN_GROUP] + direct_names) if has_relays else ([MAIN_GROUP] + direct_names)
         groups.append({'name': AI_GROUP, 'type': 'select', 'proxies': ai_proxies})
     groups.append({'name': '国内直连', 'type': 'select', 'proxies': ['DIRECT', MAIN_GROUP]})
     groups.extend(extra_groups)
+    use_mrs = bool(str(ruleset_base or '').strip())
     cfg = {
         'mixed-port': 7890,
         'allow-lan': False,
@@ -1632,17 +1805,30 @@ def clash_config(nodes, relay_chains=(), airport_relays=(), local_nodes=()):
             },
             'skip-domain': ['Mijia Cloud', '+.push.apple.com'],
         },
-        'dns': AIRPORT_DNS_CONFIG,
+        'dns': _build_mrs_dns_config() if use_mrs else AIRPORT_DNS_CONFIG,
         'proxies': all_proxies,
         'proxy-groups': groups,
-        'rules': _build_clash_rules(has_relays=has_relays),
+        'rules': _build_mrs_clash_rules(enable_ai_group=enable_ai_group) if use_mrs else _build_clash_rules(enable_ai_group=enable_ai_group),
     }
+    if use_mrs:
+        base_url = str(ruleset_base).rstrip('/')
+        cfg['rule-providers'] = {
+            key: {
+                'type': 'http',
+                'behavior': behavior,
+                'format': 'mrs',
+                'url': f'{base_url}/{key}.mrs',
+                'path': f'./ruleset/{key}.mrs',
+                'interval': 86400,
+            }
+            for key, behavior, _ in RULESET_SPECS
+        }
     if proxy_providers:
         cfg['proxy-providers'] = proxy_providers
     return cfg
 
 
-def _singbox_route_rules(has_relays=False):
+def _singbox_route_rules(enable_ai_group=False):
     """Convert CHINA_DIRECT_RULES into ordered sing-box route rules without external rule-set downloads."""
     rules = [{'ip_is_private': True, 'outbound': 'direct'}]
     type_map = {
@@ -1668,7 +1854,7 @@ def _singbox_route_rules(has_relays=False):
             return
         rules.append(rule)
 
-    for raw in _build_clash_rules(has_relays=has_relays):
+    for raw in _build_clash_rules(enable_ai_group=enable_ai_group):
         parts = raw.split(',')
         if len(parts) < 3:
             continue
@@ -1682,7 +1868,7 @@ def _singbox_route_rules(has_relays=False):
             action, out = 'reject', None
         elif target == 'DIRECT':
             action, out = None, 'direct'
-        elif target == AI_GROUP and has_relays:
+        elif target == AI_GROUP and enable_ai_group:
             action, out = None, AI_GROUP
         else:
             action, out = None, MAIN_GROUP
@@ -1771,6 +1957,7 @@ def singbox_client_config(nodes, relay_chains=(), airport_relays=(), local_nodes
             relay_names.append(rname)
 
     has_relays = bool(relay_names)
+    enable_ai_group = has_relays or len(names) >= 2
     selector_list = (['⚡ 自动优选最快'] + names + ['direct']) if len(names) > 1 else ((names + ['direct']) if names else ['direct'])
     groups = [{'type': 'selector', 'tag': MAIN_GROUP, 'outbounds': selector_list}]
     if len(names) > 1:
@@ -1782,14 +1969,15 @@ def singbox_client_config(nodes, relay_chains=(), airport_relays=(), local_nodes
             'interval': '3m',
             'tolerance': 50,
         })
-    if has_relays:
-        groups.append({'type': 'selector', 'tag': AI_GROUP, 'outbounds': relay_names + [MAIN_GROUP] + direct_names})
+    if enable_ai_group:
+        ai_outbounds = (relay_names + [MAIN_GROUP] + direct_names) if has_relays else ([MAIN_GROUP] + direct_names)
+        groups.append({'type': 'selector', 'tag': AI_GROUP, 'outbounds': ai_outbounds})
     return {
         'log': {'level': 'warn', 'timestamp': True},
         'inbounds': [{'type': 'mixed', 'tag': 'mixed-in', 'listen': '127.0.0.1', 'listen_port': 7890}],
         'outbounds': groups + extra_groups + outbounds + airport_relay_outbounds + extra_front_outbounds + [{'type': 'direct', 'tag': 'direct'}],
         'route': {
-            'rules': _singbox_route_rules(has_relays=has_relays),
+            'rules': _singbox_route_rules(enable_ai_group=enable_ai_group),
             'final': MAIN_GROUP,
         },
     }
@@ -1797,8 +1985,16 @@ def singbox_client_config(nodes, relay_chains=(), airport_relays=(), local_nodes
 
 def subscription_bundle(nodes, title='NodeLite', userinfo='', generation=None, relay_chains=(), airport_relays=(), local_nodes=()):
     clash_cfg = clash_config(nodes, relay_chains=relay_chains, airport_relays=airport_relays, local_nodes=local_nodes)
+    clash_mrs_cfg = clash_config(
+        nodes,
+        relay_chains=relay_chains,
+        airport_relays=airport_relays,
+        local_nodes=local_nodes,
+        ruleset_base=RULESET_PLACEHOLDER,
+    )
     sb_cfg = singbox_client_config(nodes, relay_chains=relay_chains, airport_relays=airport_relays, local_nodes=local_nodes)
     yaml_text = json.dumps(clash_cfg, ensure_ascii=False, indent=2) + '\n'
+    yaml_mrs_text = json.dumps(clash_mrs_cfg, ensure_ascii=False, indent=2) + '\n'
     singbox_text = json.dumps(sb_cfg, ensure_ascii=False, indent=2) + '\n'
     raw_links = '\n'.join(uri(n) for n in nodes) + ('\n' if nodes else '')
     b64_links = base64.b64encode(raw_links.strip().encode('utf-8')).decode('ascii')
@@ -1819,6 +2015,7 @@ def subscription_bundle(nodes, title='NodeLite', userinfo='', generation=None, r
     }
     return {
         'clash.yaml': yaml_text,
+        'clash-mrs.yaml': yaml_mrs_text,
         'singbox.json': singbox_text,
         'links.b64': b64_links,
         'raw.txt': raw_links,

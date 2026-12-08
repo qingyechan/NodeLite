@@ -27,6 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from protocols import (
     PROTOCOLS,
+    RULESET_PLACEHOLDER,
+    RULESET_SPECS,
     TOKEN_RE,
     build_relay_proxies,
     inbound,
@@ -1070,7 +1072,7 @@ def sync_subscription(nodes=None, manage_service=True):
     releases.mkdir(mode=0o700, parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix='sub-', dir=releases))
     stage.chmod(0o700)
-    for name in ('clash.yaml', 'singbox.json', 'links.b64', 'raw.txt', 'meta.json'):
+    for name in ('clash.yaml', 'clash-mrs.yaml', 'singbox.json', 'links.b64', 'raw.txt', 'meta.json'):
         f = stage/name
         f.write_text(bundle[name], encoding='utf-8')
         f.chmod(0o600)
@@ -1525,8 +1527,60 @@ class _SubRequestHandler(BaseHTTPRequestHandler):
                 upstream.close()
 
     _CLASH_UA = ('clash', 'flclash', 'mihomo', 'verge', 'stash', 'nyanpasu', 'surfboard', 'karing', 'openclash', 'party')
+    _MIHOMO_MRS_UA = ('flclash', 'mihomo', 'verge', 'party', 'karing', 'openclash', 'nyanpasu', 'stash')
+    _LEGACY_CLASH_UA = ('clashforwindows', 'surfboard')
     _URI_UA = ('v2ray', 'shadowrocket', 'nekobox', 'nekoray', 'streisand', 'quantumult', 'loon', 'v2box', 'passwall', 'ssrplus', 'hiddify', 'matsuri', 'sagernet', 'anxray')
     _SINGBOX_UA = ('sing-box', 'sfa/', 'sfi/', 'sfm/', 'sfx/')
+    _RULESET_KEYS = {k for k, _, _ in RULESET_SPECS}
+
+    def _stream_file(self, status, file_path, content_type='application/octet-stream'):
+        size = file_path.stat().st_size
+        self.connection.settimeout(20)
+        self.send_response(status)
+        for k, v in (
+            ('Content-Type', content_type),
+            ('Content-Length', str(size)),
+            ('Cache-Control', 'public, max-age=3600'),
+            ('X-Content-Type-Options', 'nosniff'),
+            ('Referrer-Policy', 'no-referrer'),
+        ):
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != 'HEAD':
+            with file_path.open('rb') as f, contextlib.suppress(OSError, socket.timeout):
+                shutil.copyfileobj(f, self.wfile, 16384)
+
+    def _use_mrs_clash(self, query_str):
+        from urllib.parse import parse_qs
+        q = {k.lower(): v[0].lower() for k, v in parse_qs(query_str or '').items() if v}
+        flag = q.get('flag') or q.get('target') or q.get('type') or ''
+        if flag in ('classic', 'clash-classic', 'cfw', 'surfboard'):
+            return False
+        if flag in ('flclash', 'mihomo', 'meta', 'mrs'):
+            return True
+        ua = (self.headers.get('User-Agent') or '').lower()
+        if any(k in ua for k in self._LEGACY_CLASH_UA):
+            return False
+        return any(k in ua for k in self._MIHOMO_MRS_UA)
+
+    def _ruleset_base_url(self, sub_root, matched_tok):
+        host_hdr = (self.headers.get('Host') or '').strip()
+        if not host_hdr or not re.fullmatch(r'[A-Za-z0-9.\[\]:-]+', host_hdr):
+            cfg = {}
+            with contextlib.suppress(OSError, ValueError):
+                if (sub_root/'config.json').exists():
+                    cfg = json.loads((sub_root/'config.json').read_text(encoding='utf-8'))
+            raw_host = str(cfg.get('host') or '127.0.0.1')
+            fmt_host = f'[{raw_host}]' if ':' in raw_host and not raw_host.startswith('[') else raw_host
+            port = cfg.get('public_port') or cfg.get('port') or self.server.server_port
+            host_hdr = f'{fmt_host}:{port}'
+        xf_proto = (self.headers.get('X-Forwarded-Proto') or '').split(',')[0].strip().lower()
+        host_only = host_hdr.rsplit(':', 1)[0].strip('[]').lower() if not host_hdr.startswith('[') or ']:' in host_hdr else host_hdr.strip('[]').lower()
+        if getattr(self.server, 'tls_context', None) is not None or xf_proto == 'https' or host_only.endswith('.trycloudflare.com'):
+            scheme = 'https'
+        else:
+            scheme = 'http'
+        return f'{scheme}://{host_hdr}/s/{matched_tok}/ruleset'
 
     def _resolve_sub_format(self, entry, query_str):
         from urllib.parse import parse_qs
@@ -1579,15 +1633,25 @@ class _SubRequestHandler(BaseHTTPRequestHandler):
                     if TOKEN_RE.fullmatch(val):
                         tokens.append(val)
             entry = None
+            matched_tok = ''
             for tok in tokens:
                 base_prefix = '/s/' + tok
                 prefix = base_prefix + '/'
                 if req_path == base_prefix:
                     entry = ''
+                    matched_tok = tok
                     break
                 if len(req_path) >= len(prefix) and hmac.compare_digest(req_path[:len(prefix)].encode(), prefix.encode()):
                     entry = req_path[len(prefix):]
+                    matched_tok = tok
                     break
+            if entry and entry.startswith('ruleset/') and entry.endswith('.mrs'):
+                rs_key = entry[len('ruleset/'):-len('.mrs')]
+                if rs_key in self._RULESET_KEYS:
+                    rs_file = sub_root/'ruleset'/f'{rs_key}.mrs'
+                    if rs_file.is_file() and rs_file.stat().st_size > 0:
+                        return self._stream_file(200, rs_file, 'application/octet-stream')
+                return self._reply(404, b'Not found\n')
             valid_entries = ('', 'sub', 'flclash.yaml', 'clash.yaml', 'links.txt',
                              'v2ray.txt', 'shadowrocket.txt', 'singbox.json', 'raw.txt', 'manifest.json')
             if entry not in valid_entries:
@@ -1601,7 +1665,12 @@ class _SubRequestHandler(BaseHTTPRequestHandler):
 
             fmt = self._resolve_sub_format(entry, split_url.query)
             if fmt == 'clash':
-                body = (snap/'clash.yaml').read_bytes()
+                mrs_file = snap/'clash-mrs.yaml'
+                if self._use_mrs_clash(split_url.query) and mrs_file.is_file() and rulesets_ready(sub_root):
+                    rs_base = self._ruleset_base_url(sub_root, matched_tok)
+                    body = mrs_file.read_bytes().replace(RULESET_PLACEHOLDER.encode('utf-8'), rs_base.encode('utf-8'))
+                else:
+                    body = (snap/'clash.yaml').read_bytes()
                 ctype = 'application/yaml; charset=utf-8'
             elif fmt == 'singbox':
                 sb_file = snap/'singbox.json'
@@ -1785,6 +1854,96 @@ def enable_cf_tunnel(wait_seconds=25, mode='quick', cf_domain='', cf_token=''):
     raise RuntimeError('Cloudflare 隧道启动超时，请检查 VPS 出站网络')
 
 
+RULESET_UPSTREAM_BASE = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo'
+
+
+def rulesets_ready(sub_root=None):
+    rs_dir = Path(sub_root or (ROOT/'sub'))/'ruleset'
+    if not rs_dir.is_dir():
+        return False
+    for key, _, _ in RULESET_SPECS:
+        f = rs_dir/f'{key}.mrs'
+        if not f.is_file() or f.stat().st_size <= 0:
+            return False
+    return True
+
+
+def sync_rulesets(sub_root=None, max_age=86400, timeout=10, fetch_fn=None):
+    """Download/refresh MetaCubeX .mrs binary rulesets onto VPS disk using 16KiB chunked atomic writes."""
+    import concurrent.futures
+    import urllib.request
+
+    rs_dir = Path(sub_root or (ROOT/'sub'))/'ruleset'
+    rs_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    now = time.time()
+    pending = []
+    for key, _, rel_path in RULESET_SPECS:
+        target = rs_dir/f'{key}.mrs'
+        try:
+            st = target.stat()
+            if st.st_size > 0 and (now - st.st_mtime) < max_age:
+                continue
+        except OSError:
+            pass
+        pending.append((key, f'{RULESET_UPSTREAM_BASE}/{rel_path}', target))
+
+    if not pending:
+        return {'synced': 0, 'ready': rulesets_ready(rs_dir.parent), 'failed': []}
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    deadline = time.monotonic() + max(timeout * 2, 12)
+
+    def download_one(item):
+        key, url, target = item
+        if fetch_fn is None and time.monotonic() >= deadline:
+            return key, False
+        tmp_path = rs_dir/f'.{key}.{os.getpid()}.{threading.get_ident()}.tmp'
+        try:
+            if fetch_fn is not None:
+                data = fetch_fn(url)
+                if not data:
+                    return key, False
+                tmp_path.write_bytes(data)
+            else:
+                req = urllib.request.Request(url, headers={'User-Agent': 'NodeLite/0.3.2'})
+                with opener.open(req, timeout=timeout) as resp, tmp_path.open('wb') as out:
+                    if getattr(resp, 'status', 200) != 200:
+                        return key, False
+                    total = 0
+                    while True:
+                        chunk = resp.read(16384)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        total += len(chunk)
+                    if total <= 0:
+                        return key, False
+            tmp_path.chmod(0o600)
+            os.replace(tmp_path, target)
+            return key, True
+        except Exception:
+            with contextlib.suppress(OSError):
+                tmp_path.unlink(missing_ok=True)
+            return key, False
+
+    failed = []
+    synced = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        for key, ok in pool.map(download_one, pending):
+            if ok:
+                synced += 1
+            else:
+                failed.append(key)
+    return {'synced': synced, 'ready': rulesets_ready(rs_dir.parent), 'failed': failed}
+
+
+def _maintain_rulesets(sub_root):
+    while True:
+        with contextlib.suppress(Exception):
+            sync_rulesets(sub_root=sub_root, max_age=86400, timeout=12)
+        time.sleep(21600)
+
+
 def serve_subscription_forever(sub_root=None):
     import gc
     import signal
@@ -1804,6 +1963,8 @@ def serve_subscription_forever(sub_root=None):
     sroot = Path(sub_root or (ROOT/'sub'))
     t = threading.Thread(target=_maintain_cf_tunnel, args=(sroot, server.server_port), daemon=True)
     t.start()
+    rt_sync = threading.Thread(target=_maintain_rulesets, args=(sroot,), daemon=True)
+    rt_sync.start()
     gc.collect()
     server.serve_forever()
 
@@ -2325,5 +2486,8 @@ if __name__ == '__main__':
     elif len(sys.argv) > 1 and sys.argv[1] == 'migrate-old':
         print(json.dumps(migrate_from_subprogress_lite(), ensure_ascii=False))
     elif len(sys.argv) > 1 and sys.argv[1] == 'sync-sub':
-        print(json.dumps(sync_subscription(manage_service=True), ensure_ascii=False))
+        res = sync_subscription(manage_service=True)
+        with contextlib.suppress(Exception):
+            sync_rulesets(timeout=5)
+        print(json.dumps(res, ensure_ascii=False))
 

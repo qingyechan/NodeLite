@@ -796,7 +796,7 @@ class V030OptimizationTests(unittest.TestCase):
                         install_dir=opt_dir,
                     )
                     self.assertTrue(res_real['updated'])
-                    self.assertEqual(res_real['currentVersion'], '0.3.1')
+                    self.assertEqual(res_real['currentVersion'], '0.3.2')
 
     def test_multi_client_subscription_user_agent_and_protocol_formats(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -924,11 +924,13 @@ class V030OptimizationTests(unittest.TestCase):
         self.assertTrue(any(r.get('action') == 'reject' and 'stun.l.google.com' in r.get('domain', []) for r in sb_rules))
         self.assertFalse(any('198.18.0.0/16' in r.get('ip_cidr', []) for r in sb_rules))
 
-        # 4. Clash DNS fallback must route through 节点选择, and relay mode splits AI/clean-exit group cleanly
+        # 4. Clash DNS fallback must route through 节点选择, and multi-node / relay mode splits AI/clean-exit group cleanly
         clash_cfg = p.clash_config([front, ext_vless_ws])
         self.assertTrue(all('#节点选择' in item for item in clash_cfg['dns']['fallback']))
+        ai_multi = next(g for g in clash_cfg['proxy-groups'] if g['name'] == 'AI与干净出口')
+        self.assertEqual(ai_multi['proxies'][0], '节点选择')
         self.assertLess(
-            clash_cfg['rules'].index('DOMAIN-SUFFIX,copilot.microsoft.com,节点选择'),
+            clash_cfg['rules'].index('DOMAIN-SUFFIX,copilot.microsoft.com,AI与干净出口'),
             clash_cfg['rules'].index('DOMAIN-SUFFIX,microsoft.com,DIRECT'),
         )
         clash_relay_cfg = p.clash_config([front, ext_vless_ws], relay_chains=[
@@ -1068,6 +1070,96 @@ class V030OptimizationTests(unittest.TestCase):
                 self.assertIn('🔗 WAF机场中转 → 美西ZGO', {px['name'] for px in yaml_prov['proxies']})
                 # Sing-box gracefully skips provider-only relay with no parsed nodes (no dangling detour)
                 self.assertNotIn('🔗 WAF机场中转 → 美西ZGO', {o['tag'] for o in sb_prov['outbounds']})
+
+    def test_mrs_ruleset_sync_streaming_and_ua_adaptation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/'nodelite'
+            with patch.object(rt, 'ROOT', root), \
+                 patch.object(rt, 'CORE', Path(tmp)/'sing-box'), \
+                 patch.object(rt, 'checked', return_value=''), \
+                 patch.object(rt, 'service', return_value=True), \
+                 patch.object(rt, 'service_enabled', return_value=True), \
+                 patch.object(rt, 'enable_service'), \
+                 patch.object(rt, 'service_name', return_value=True), \
+                 patch.object(rt, 'enable_service_name'), \
+                 patch.object(rt, 'install_sub_unit'):
+                nodes = [
+                    p.new_node('vless', '香港-Reality', '203.0.113.10', rt.free_tcp_port(), 63304, private_key='a'*43, public_key='b'*43),
+                    p.new_node('hysteria2', '香港-Hy2', '203.0.113.10', rt.free_tcp_port(), 24812, cert='/c.pem', key='/k.pem'),
+                ]
+                rt.commit(nodes)
+                sub_port = rt.free_tcp_port()
+                cfg = rt.configure_subscription('203.0.113.10', sub_port, 57191, start_daemon=False)
+                server = rt.create_sub_server(root/'sub', bind='127.0.0.1', port=sub_port)
+                t = threading.Thread(target=server.serve_forever, daemon=True)
+                t.start()
+                try:
+                    def fetch(path, headers=None):
+                        c = http.client.HTTPConnection('127.0.0.1', sub_port, timeout=3)
+                        try:
+                            c.request('GET', path, headers=headers or {})
+                            resp = c.getresponse()
+                            return resp.status, resp.read()
+                        finally:
+                            c.close()
+
+                    # 1. Before .mrs rulesets are cached on disk, FlClash gets classic offline rules (never broken URLs)
+                    st, body = fetch(f"/s/{cfg['token']}/flclash.yaml", {'User-Agent': 'FlClash/v0.9.3'})
+                    self.assertEqual(st, 200)
+                    parsed_offline = json.loads(body.decode('utf-8'))
+                    self.assertNotIn('rule-providers', parsed_offline)
+                    self.assertIn('AI与干净出口', [g['name'] for g in parsed_offline['proxy-groups']])
+
+                    # 2. Sync .mrs rulesets via mock fetcher -> rulesets_ready becomes True
+                    fake_payloads = {f'{rt.RULESET_UPSTREAM_BASE}/{rel}': f'MRS:{key}'.encode('utf-8') for key, _, rel in p.RULESET_SPECS}
+                    sync_res = rt.sync_rulesets(root/'sub', fetch_fn=lambda url: fake_payloads[url])
+                    self.assertTrue(sync_res['ready'])
+                    self.assertEqual(sync_res['synced'], len(p.RULESET_SPECS))
+                    self.assertEqual(sync_res['failed'], [])
+
+                    # 3. Modern Mihomo / FlClash receives full .mrs rule-providers pointing to same subscription host
+                    st, body = fetch(f"/s/{cfg['token']}/flclash.yaml", {'User-Agent': 'FlClash/v0.9.3', 'Host': f'203.0.113.10:{sub_port}'})
+                    self.assertEqual(st, 200)
+                    parsed_mrs = json.loads(body.decode('utf-8'))
+                    self.assertIn('rule-providers', parsed_mrs)
+                    self.assertEqual(len(parsed_mrs['rule-providers']), len(p.RULESET_SPECS))
+                    self.assertEqual(
+                        parsed_mrs['rule-providers']['geosite-openai']['url'],
+                        f"http://203.0.113.10:{sub_port}/s/{cfg['token']}/ruleset/geosite-openai.mrs",
+                    )
+                    self.assertEqual(parsed_mrs['rule-providers']['geosite-openai']['format'], 'mrs')
+                    self.assertEqual(parsed_mrs['dns']['nameserver-policy']['rule-set:geosite-cn'], ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'])
+                    self.assertIn('RULE-SET,geosite-cn,DIRECT', parsed_mrs['rules'])
+                    self.assertIn('RULE-SET,geosite-openai,AI与干净出口', parsed_mrs['rules'])
+                    self.assertIn('RULE-SET,geoip-cn,DIRECT', parsed_mrs['rules'])
+
+                    # 4. Reverse-proxied HTTPS (e.g. Cloudflare Tunnel) dynamically uses https:// scheme
+                    st, cf_body = fetch(
+                        f"/s/{cfg['token']}/sub",
+                        {'User-Agent': 'FlClash/v0.9.3', 'Host': 'sub-demo.trycloudflare.com', 'X-Forwarded-Proto': 'https'},
+                    )
+                    self.assertEqual(st, 200)
+                    parsed_cf = json.loads(cf_body.decode('utf-8'))
+                    self.assertEqual(
+                        parsed_cf['rule-providers']['geosite-cn']['url'],
+                        f"https://sub-demo.trycloudflare.com/s/{cfg['token']}/ruleset/geosite-cn.mrs",
+                    )
+
+                    # 5. Streaming .mrs endpoint returns exact bytes and rejects unknown ruleset keys
+                    st, mrs_bytes = fetch(f"/s/{cfg['token']}/ruleset/geosite-openai.mrs")
+                    self.assertEqual(st, 200)
+                    self.assertEqual(mrs_bytes, b'MRS:geosite-openai')
+                    st404, _ = fetch(f"/s/{cfg['token']}/ruleset/nonexistent.mrs")
+                    self.assertEqual(st404, 404)
+
+                    # 6. Legacy Clash for Windows / Surfboard receive classic rules without .mrs
+                    for legacy_ua in ('ClashforWindows/0.20.39', 'Surfboard/2.17.0'):
+                        st, leg_body = fetch(f"/s/{cfg['token']}/flclash.yaml", {'User-Agent': legacy_ua})
+                        self.assertEqual(st, 200)
+                        self.assertNotIn('rule-providers', json.loads(leg_body.decode('utf-8')))
+                finally:
+                    server.shutdown()
+                    server.server_close()
 
 
 if __name__ == '__main__':
