@@ -26,7 +26,7 @@ from protocols import (
     valid_sub_url,
 )
 
-VERSION = '0.3.3'
+VERSION = '0.3.4'
 
 
 def ask(label, default=''):
@@ -436,19 +436,22 @@ def subscription_menu():
     except (RuntimeError, OSError) as err:
         print('订阅服务已配置，但防火墙放行失败：'+str(err))
     print_sub_summary(result)
+    if not rt._billing_userinfo():
+        if ask('\n是否顺带设置套餐流量与到期时间（在 FlClash 显示到期日与进度条；回车跳过）？(yes/no)', 'no') == 'yes':
+            configure_billing_flow(allow_clear=False)
     if not rt.load_state()['nodes']:
         print('提示：当前还没有节点；创建第一个节点后订阅服务将自动启动并发布。')
 
 
-def configure_billing_flow():
+def configure_billing_flow(allow_clear=True):
     print('\n设置订阅流量配额与到期时间（将在 FlClash 等客户端显示到期日期与流量进度条）：')
     cur = rt._billing_userinfo()
     if cur:
         print('当前生效配置：' + cur)
-    if ask('清除现有套餐流量/到期显示？(yes/no)', 'no') == 'yes':
-        rt.clear_billing()
-        print('已清除套餐流量与到期时间显示。')
-        return
+        if allow_clear and ask('清除现有套餐流量/到期显示？(yes/no)', 'no') == 'yes':
+            rt.clear_billing()
+            print('已清除套餐流量与到期时间显示。')
+            return
     total_gb = float(ask('套餐月总流量（单位 GiB，1 TB 填 1024，500G 填 500）', '1024'))
     used_gb = float(ask('当前商家面板已用流量（单位 GiB，新购填 0）', '0'))
     expire = ask('服务器到期时间（如 2026-12-26 或 2026-12-26 16:36:42，留空则不显示到期）', '')

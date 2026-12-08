@@ -796,7 +796,7 @@ class V030OptimizationTests(unittest.TestCase):
                         install_dir=opt_dir,
                     )
                     self.assertTrue(res_real['updated'])
-                    self.assertEqual(res_real['currentVersion'], '0.3.3')
+                    self.assertEqual(res_real['currentVersion'], '0.3.4')
 
     def test_multi_client_subscription_user_agent_and_protocol_formats(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1234,6 +1234,14 @@ class V030OptimizationTests(unittest.TestCase):
                 # Clear billing removes header
                 rt.clear_billing()
                 self.assertEqual(rt._billing_userinfo(root), '')
+
+                # Interactive configure_billing_flow works cleanly without extra clear prompt when unset
+                sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+                import nodelite as nl
+                answers = iter(['1024', '0', '2099-12-31', '', 'no'])
+                with patch.object(nl, 'ask', side_effect=lambda *a, **kw: next(answers)):
+                    nl.configure_billing_flow(allow_clear=True)
+                self.assertIn('total=1099511627776', rt._billing_userinfo(root))
 
 
 if __name__ == '__main__':
