@@ -11,7 +11,7 @@ NodeLite 是一个运行在 Linux 终端下的代理节点部署与订阅管理�
 - **六协议支持与真实出站校验**：支持 VLESS Reality、VMess WebSocket、Trojan TLS、Shadowsocks 2022、Hysteria2、TUIC v5。每次创建节点或修改配置时，先执行 `sing-box check` 语法检查，再由本机临时客户端发起真实协议握手并访问 HTTPS 204 测试页，验证通过后才正式生效；若任一步骤失败则自动回滚至上一版配置。
 - **低内存占用**：管理程序仅使用 Python 3 标准库，无第三方依赖。`sing-box` 默认设置内存软上限（`GOMEMLIMIT=32MiB`），在线订阅服务采用小栈线程与只读快照设计，无节点时自动停止。
 - **多客户端自适应订阅**：开启在线订阅后，服务端可根据客户端请求的 `User-Agent` 自动返回对应格式的配置，同一条订阅地址可直接在主流代理软件中使用；节点增删、改名或换端口后订阅内容自动同步。
-- **内置国内直连与防污染分流规则**：导出的 Clash / Mihomo 与 Sing-box 客户端配置均内置完整的国内常见网站、主流 CDN、国内 AI 服务及局域网直连规则，Clash 版另配 Fake-IP DNS 与 `GEOIP,CN,DIRECT` 兜底，国内访问直接连接，境外流量按策略转发。
+- **内置国内直连与防污染分流规则**：导出的 Clash / Mihomo 与 Sing-box 客户端配置均内置完整的国内常见网站、主流 CDN、国内 AI 服务、操作系统连通性检测（Windows NCSI / Apple Captive）及局域网直连规则。Clash 版另配 Fake-IP DNS（含 `fallback-lazy-query`、域名嗅探 `sniffer` 与 `GEOIP,CN,DIRECT` 兜底），避免 Windows 开启 TUN 后误报“无网络”；当配置中启用了链式代理或机场中转时，还会自动拆分「AI与干净出口」与日常「节点选择」策略组，减少日常流量绕行延迟。
 - **Reality 握手域名测速优选**：创建 VLESS Reality 节点时，自动并发测试当前服务器到各候选 TLS 1.3 域名的握手延迟，默认选用延迟最低的域名。
 - **三模式中转与被墙救援支持**：
   - **第三方机场订阅中转**：直接填入自备的机场订阅链接作为前置入口，串联连接本机任意协议节点（`VLESS Reality`、`Trojan`、`SS2022` 等），速度不受 Cloudflare 免费节点限速影响，并保留 VPS 原生 IP（同时支持 `VPS 解析写入` 与 `Clash proxy-providers` 客户端实时同步）；

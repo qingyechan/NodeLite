@@ -644,6 +644,13 @@ class V030OptimizationTests(unittest.TestCase):
         self.assertIn('DOMAIN-SUFFIX,bilibili.com,DIRECT', rules)
         self.assertIn('DOMAIN-SUFFIX,taobao.com,DIRECT', rules)
         self.assertIn('DOMAIN-SUFFIX,qq.com,DIRECT', rules)
+        self.assertIn('DOMAIN-SUFFIX,msftncsi.com,DIRECT', rules)
+        self.assertIn('DOMAIN-SUFFIX,msftconnecttest.com,DIRECT', rules)
+        self.assertNotIn('IP-CIDR,198.18.0.0/16,DIRECT,no-resolve', rules)
+        self.assertEqual(cfg['dns']['nameserver-policy']['+.msftncsi.com'], ['223.5.5.5', '119.29.29.29'])
+        self.assertEqual(cfg['dns']['nameserver-policy']['+.msftconnecttest.com'], ['223.5.5.5', '119.29.29.29'])
+        self.assertTrue(cfg['dns']['fallback-lazy-query'])
+        self.assertTrue(cfg['sniffer']['enable'])
         self.assertIn('GEOIP,CN,DIRECT', rules)
         self.assertNotIn('GEOIP,CN,DIRECT,no-resolve', rules)
         self.assertNotIn('GEOIP,LAN,DIRECT,no-resolve', rules)
@@ -651,6 +658,8 @@ class V030OptimizationTests(unittest.TestCase):
         group_names = [g['name'] for g in cfg['proxy-groups']]
         self.assertIn('节点选择', group_names)
         self.assertIn('国内直连', group_names)
+        self.assertNotIn('AI与干净出口', group_names)
+        self.assertIn('DOMAIN-SUFFIX,chatgpt.com,节点选择', rules)
 
     def test_external_node_aggregation_and_dialer_proxy_relay_chain(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -787,7 +796,7 @@ class V030OptimizationTests(unittest.TestCase):
                         install_dir=opt_dir,
                     )
                     self.assertTrue(res_real['updated'])
-                    self.assertEqual(res_real['currentVersion'], '0.3.0')
+                    self.assertEqual(res_real['currentVersion'], '0.3.1')
 
     def test_multi_client_subscription_user_agent_and_protocol_formats(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -907,17 +916,30 @@ class V030OptimizationTests(unittest.TestCase):
         self.assertTrue({'xiaohongshu.com', 'zhihu.com', 'meituan.com', 'servicewechat.com', 'byteimg.com', '.cn'}.issubset(direct_suffixes))
         copilot_idx = next(i for i, r in enumerate(sb_rules) if 'copilot.microsoft.com' in r.get('domain_suffix', []))
         ms_idx = next(i for i, r in enumerate(sb_rules) if 'microsoft.com' in r.get('domain_suffix', []))
-        self.assertEqual(sb_rules[copilot_idx]['outbound'], '节点选择')
+        self.assertEqual(sb_rules[copilot_idx]['outbound'], 'AI与干净出口')
         self.assertEqual(sb_rules[ms_idx]['outbound'], 'direct')
         self.assertLess(copilot_idx, ms_idx)
+        self.assertIn('AI与干净出口', sb_by_tag)
+        self.assertEqual(sb_by_tag['AI与干净出口']['outbounds'][0], '链式Relay')
+        self.assertTrue(any(r.get('action') == 'reject' and 'stun.l.google.com' in r.get('domain', []) for r in sb_rules))
+        self.assertFalse(any('198.18.0.0/16' in r.get('ip_cidr', []) for r in sb_rules))
 
-        # 4. Clash DNS fallback must route through 节点选择 and copilot precedes microsoft.com
+        # 4. Clash DNS fallback must route through 节点选择, and relay mode splits AI/clean-exit group cleanly
         clash_cfg = p.clash_config([front, ext_vless_ws])
         self.assertTrue(all('#节点选择' in item for item in clash_cfg['dns']['fallback']))
         self.assertLess(
             clash_cfg['rules'].index('DOMAIN-SUFFIX,copilot.microsoft.com,节点选择'),
             clash_cfg['rules'].index('DOMAIN-SUFFIX,microsoft.com,DIRECT'),
         )
+        clash_relay_cfg = p.clash_config([front, ext_vless_ws], relay_chains=[
+            {'name': '链式Relay', 'front': '入口JP', 'exit': '自定义VLESS-WS'},
+        ])
+        ai_group = next(g for g in clash_relay_cfg['proxy-groups'] if g['name'] == 'AI与干净出口')
+        self.assertEqual(ai_group['proxies'][0], '链式Relay')
+        self.assertIn('DOMAIN-SUFFIX,chatgpt.com,AI与干净出口', clash_relay_cfg['rules'])
+        self.assertIn('DOMAIN-SUFFIX,claude.ai,AI与干净出口', clash_relay_cfg['rules'])
+        self.assertIn('DOMAIN-SUFFIX,grok.com,AI与干净出口', clash_relay_cfg['rules'])
+        self.assertIn('MATCH,节点选择', clash_relay_cfg['rules'])
 
         # 5. Reserved proxy group names and cross-node collisions must be rejected
         with tempfile.TemporaryDirectory() as tmp:

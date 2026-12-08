@@ -543,6 +543,9 @@ def clash_proxy(n):
     return o
 
 
+MAIN_GROUP = '节点选择'
+AI_GROUP = 'AI与干净出口'
+
 AIRPORT_DNS_CONFIG = {
     'enable': True,
     'ipv6': False,
@@ -550,7 +553,13 @@ AIRPORT_DNS_CONFIG = {
     'enhanced-mode': 'fake-ip',
     'fake-ip-range': '198.18.0.1/16',
     'use-hosts': True,
+    'fallback-lazy-query': True,
     'nameserver-policy': {
+        '+.msftncsi.com': ['223.5.5.5', '119.29.29.29'],
+        '+.msftconnecttest.com': ['223.5.5.5', '119.29.29.29'],
+        'captive.apple.com': ['223.5.5.5', '119.29.29.29'],
+        'connectivitycheck.gstatic.com': ['223.5.5.5', '119.29.29.29'],
+        'detectportal.firefox.com': ['223.5.5.5', '119.29.29.29'],
         '+.google.com': 'https://dns.cloudflare.com/dns-query#节点选择',
         '+.googleapis.com': 'https://dns.cloudflare.com/dns-query#节点选择',
         '+.googleapis.cn': 'https://dns.cloudflare.com/dns-query#节点选择',
@@ -567,6 +576,13 @@ AIRPORT_DNS_CONFIG = {
         '+.chatgpt.com': 'https://dns.cloudflare.com/dns-query#节点选择',
         '+.anthropic.com': 'https://dns.cloudflare.com/dns-query#节点选择',
         '+.claude.ai': 'https://dns.cloudflare.com/dns-query#节点选择',
+        '+.claude.com': 'https://dns.cloudflare.com/dns-query#节点选择',
+        '+.gemini.google.com': 'https://dns.cloudflare.com/dns-query#节点选择',
+        '+.aistudio.google.com': 'https://dns.cloudflare.com/dns-query#节点选择',
+        '+.perplexity.ai': 'https://dns.cloudflare.com/dns-query#节点选择',
+        '+.copilot.microsoft.com': 'https://dns.cloudflare.com/dns-query#节点选择',
+        '+.cursor.com': 'https://dns.cloudflare.com/dns-query#节点选择',
+        '+.cursor.sh': 'https://dns.cloudflare.com/dns-query#节点选择',
         '+.grok.com': 'https://dns.cloudflare.com/dns-query#节点选择',
         '+.x.ai': 'https://dns.cloudflare.com/dns-query#节点选择',
         '+.discord.com': 'https://dns.cloudflare.com/dns-query#节点选择',
@@ -604,32 +620,81 @@ AIRPORT_DNS_CONFIG = {
         'lens.l.google.com', '*.srv.nintendo.net', '+.stun.playstation.net',
         'xbox.*.*.microsoft.com', '*.*.xboxlive.com',
         '+.msftncsi.com', '+.msftconnecttest.com',
+        'dns.msftncsi.com', 'www.msftncsi.com', 'www.msftconnecttest.com',
+        'captive.apple.com', 'connectivitycheck.gstatic.com', 'detectportal.firefox.com',
+        'time.*.com', 'time.*.gov', 'time.*.edu.cn', 'ntp.*.com', '+.pool.ntp.org',
     ],
 }
 
 # Standard commercial airport rule template (adapted from mainstream Clash/Mihomo airport configs)
 CHINA_DIRECT_RULES = (
+    'DOMAIN-SUFFIX,msftncsi.com,DIRECT',
+    'DOMAIN-SUFFIX,msftconnecttest.com,DIRECT',
+    'DOMAIN,captive.apple.com,DIRECT',
+    'DOMAIN,connectivitycheck.gstatic.com,DIRECT',
+    'DOMAIN,detectportal.firefox.com,DIRECT',
+    'DOMAIN,localhost,DIRECT',
     'DOMAIN,services.googleapis.cn,节点选择',
     'DOMAIN-SUFFIX,googleapis.cn,节点选择',
     'DOMAIN,xn--ngstr-lra8j.com,节点选择',
     'DOMAIN,safebrowsing.urlsec.qq.com,DIRECT',
     'DOMAIN,safebrowsing.googleapis.com,DIRECT',
-    'DOMAIN,captive.apple.com,DIRECT',
     'DOMAIN,cn.bing.com,DIRECT',
     'DOMAIN-SUFFIX,local,DIRECT',
     'DOMAIN-SUFFIX,localhost,DIRECT',
     'DOMAIN-SUFFIX,lan,DIRECT',
     'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
-    'IP-CIDR,17.0.0.0/8,DIRECT,no-resolve',
     'IP-CIDR,100.64.0.0/10,DIRECT,no-resolve',
     'IP-CIDR,127.0.0.0/8,DIRECT,no-resolve',
+    'IP-CIDR,169.254.0.0/16,DIRECT,no-resolve',
     'IP-CIDR,172.16.0.0/12,DIRECT,no-resolve',
     'IP-CIDR,192.168.0.0/16,DIRECT,no-resolve',
-    'IP-CIDR,198.18.0.0/16,DIRECT,no-resolve',
     'IP-CIDR,224.0.0.0/4,DIRECT,no-resolve',
     'IP-CIDR6,::1/128,DIRECT,no-resolve',
     'IP-CIDR6,fc00::/7,DIRECT,no-resolve',
     'IP-CIDR6,fe80::/10,DIRECT,no-resolve',
+    'DOMAIN,stun.l.google.com,REJECT',
+    'DOMAIN,stun1.l.google.com,REJECT',
+    'DOMAIN,stun2.l.google.com,REJECT',
+    'DOMAIN,stun3.l.google.com,REJECT',
+    'DOMAIN,stun4.l.google.com,REJECT',
+    'DOMAIN,stun.cloudflare.com,REJECT',
+    'DOMAIN,stun.services.mozilla.com,REJECT',
+    'DOMAIN,global.stun.twilio.com,REJECT',
+    'DOMAIN-SUFFIX,copilot.microsoft.com,AI与干净出口',
+    'DOMAIN-SUFFIX,openai.com,AI与干净出口',
+    'DOMAIN-SUFFIX,chatgpt.com,AI与干净出口',
+    'DOMAIN-SUFFIX,oaistatic.com,AI与干净出口',
+    'DOMAIN-SUFFIX,oaiusercontent.com,AI与干净出口',
+    'DOMAIN-SUFFIX,sora.com,AI与干净出口',
+    'DOMAIN-SUFFIX,anthropic.com,AI与干净出口',
+    'DOMAIN-SUFFIX,claude.ai,AI与干净出口',
+    'DOMAIN-SUFFIX,claude.com,AI与干净出口',
+    'DOMAIN-SUFFIX,gemini.google.com,AI与干净出口',
+    'DOMAIN-SUFFIX,aistudio.google.com,AI与干净出口',
+    'DOMAIN-SUFFIX,makersuite.google.com,AI与干净出口',
+    'DOMAIN-SUFFIX,generativelanguage.googleapis.com,AI与干净出口',
+    'DOMAIN-SUFFIX,notebooklm.google.com,AI与干净出口',
+    'DOMAIN-SUFFIX,labs.google,AI与干净出口',
+    'DOMAIN-SUFFIX,x.ai,AI与干净出口',
+    'DOMAIN-SUFFIX,grok.com,AI与干净出口',
+    'DOMAIN-SUFFIX,perplexity.ai,AI与干净出口',
+    'DOMAIN-SUFFIX,cursor.com,AI与干净出口',
+    'DOMAIN-SUFFIX,cursor.sh,AI与干净出口',
+    'DOMAIN-SUFFIX,cursor-cdn.com,AI与干净出口',
+    'DOMAIN-KEYWORD,openai,AI与干净出口',
+    'DOMAIN-KEYWORD,anthropic,AI与干净出口',
+    'DOMAIN-SUFFIX,netflix.com,AI与干净出口',
+    'DOMAIN-SUFFIX,netflix.net,AI与干净出口',
+    'DOMAIN-SUFFIX,nflxvideo.net,AI与干净出口',
+    'DOMAIN-SUFFIX,nflximg.net,AI与干净出口',
+    'DOMAIN-SUFFIX,disneyplus.com,AI与干净出口',
+    'DOMAIN-SUFFIX,disney-plus.net,AI与干净出口',
+    'DOMAIN-SUFFIX,dssott.com,AI与干净出口',
+    'DOMAIN-SUFFIX,tiktok.com,AI与干净出口',
+    'DOMAIN-SUFFIX,tiktokv.com,AI与干净出口',
+    'DOMAIN-SUFFIX,tiktokcdn.com,AI与干净出口',
+    'DOMAIN-KEYWORD,netflix,AI与干净出口',
     'DOMAIN-SUFFIX,apps.apple.com,节点选择',
     'DOMAIN-SUFFIX,blobstore.apple.com,节点选择',
     'DOMAIN,testflight.apple.com,节点选择',
@@ -690,6 +755,20 @@ CHINA_DIRECT_RULES = (
     'DOMAIN-SUFFIX,baichuan-ai.com,DIRECT',
     'DOMAIN-SUFFIX,stepfun.com,DIRECT',
     'DOMAIN-SUFFIX,metaso.cn,DIRECT',
+    'DOMAIN-SUFFIX,yuanbao.tencent.com,DIRECT',
+    'DOMAIN-SUFFIX,yiyan.baidu.com,DIRECT',
+    'DOMAIN-SUFFIX,trae.com.cn,DIRECT',
+    'DOMAIN-SUFFIX,aliyuncs.com,DIRECT',
+    'DOMAIN-SUFFIX,tencent-cloud.net,DIRECT',
+    'DOMAIN-SUFFIX,huaweicloud.com,DIRECT',
+    'DOMAIN-SUFFIX,baidubce.com,DIRECT',
+    'DOMAIN-SUFFIX,bcebos.com,DIRECT',
+    'DOMAIN-SUFFIX,bytecdntp.com,DIRECT',
+    'DOMAIN-SUFFIX,pddpic.com,DIRECT',
+    'DOMAIN-SUFFIX,mihoyo.com,DIRECT',
+    'DOMAIN-SUFFIX,biligame.com,DIRECT',
+    'DOMAIN-SUFFIX,12306.cn,DIRECT',
+    'DOMAIN-SUFFIX,npmmirror.com,DIRECT',
     'DOMAIN-SUFFIX,126.com,DIRECT',
     'DOMAIN-SUFFIX,126.net,DIRECT',
     'DOMAIN-SUFFIX,127.net,DIRECT',
@@ -755,7 +834,6 @@ CHINA_DIRECT_RULES = (
     'DOMAIN-SUFFIX,meituan.net,DIRECT',
     'DOMAIN-SUFFIX,mi.com,DIRECT',
     'DOMAIN-SUFFIX,miaopai.com,DIRECT',
-    'DOMAIN-SUFFIX,copilot.microsoft.com,节点选择',
     'DOMAIN-SUFFIX,microsoft.com,DIRECT',
     'DOMAIN-SUFFIX,microsoftonline.com,DIRECT',
     'DOMAIN-SUFFIX,miui.com,DIRECT',
@@ -858,17 +936,9 @@ CHINA_DIRECT_RULES = (
     'DOMAIN-KEYWORD,wikipedia,节点选择',
     'DOMAIN-KEYWORD,pinterest,节点选择',
     'DOMAIN-KEYWORD,discord,节点选择',
-    'DOMAIN-KEYWORD,openai,节点选择',
-    'DOMAIN-KEYWORD,anthropic,节点选择',
     'DOMAIN-KEYWORD,netflix,节点选择',
     'DOMAIN-KEYWORD,spotify,节点选择',
     'DOMAIN-KEYWORD,amazon,节点选择',
-    'DOMAIN-SUFFIX,chatgpt.com,节点选择',
-    'DOMAIN-SUFFIX,oaistatic.com,节点选择',
-    'DOMAIN-SUFFIX,oaiusercontent.com,节点选择',
-    'DOMAIN-SUFFIX,claude.ai,节点选择',
-    'DOMAIN-SUFFIX,gemini.google.com,节点选择',
-    'DOMAIN-SUFFIX,perplexity.ai,节点选择',
     'DOMAIN-SUFFIX,huggingface.co,节点选择',
     'DOMAIN-SUFFIX,t.co,节点选择',
     'DOMAIN-SUFFIX,x.com,节点选择',
@@ -1435,13 +1505,20 @@ def build_relay_proxies(nodes, relay_chains=()):
     return relays
 
 
+def _build_clash_rules(has_relays=False):
+    ai_target = AI_GROUP if has_relays else MAIN_GROUP
+    if ai_target == AI_GROUP:
+        return list(CHINA_DIRECT_RULES)
+    return [r.replace(f',{AI_GROUP}', f',{MAIN_GROUP}') if r.endswith(f',{AI_GROUP}') else r for r in CHINA_DIRECT_RULES]
+
+
 def clash_config(nodes, relay_chains=(), airport_relays=(), local_nodes=()):
     # JSON is valid YAML 1.2; avoids PyYAML or a hand-written YAML serializer.
     base_proxies = [clash_proxy(n) for n in nodes]
     relay_proxies = build_relay_proxies(nodes, relay_chains)
     exit_proxies = base_proxies + relay_proxies
     names = [p['name'] for p in exit_proxies]
-    used_names = set(names) | {'节点选择', '⚡ 自动优选最快', '🛡️ 故障转移', '国内直连', 'DIRECT', 'REJECT'}
+    used_names = set(names) | {MAIN_GROUP, AI_GROUP, '⚡ 自动优选最快', '🛡️ 故障转移', '国内直连', 'DIRECT', 'REJECT'}
     relay_targets = list(local_nodes) if local_nodes else [
         n for n in nodes if not n.get('external') and not n.get('cf_domain')
     ]
@@ -1516,20 +1593,25 @@ def clash_config(nodes, relay_chains=(), airport_relays=(), local_nodes=()):
             names.append(rname)
 
     all_proxies = exit_proxies + airport_relay_proxies + extra_front_proxies
+    relay_names = [p['name'] for p in relay_proxies] + [p['name'] for p in airport_relay_proxies]
+    direct_names = [p['name'] for p in base_proxies]
+    has_relays = bool(relay_names)
     if len(names) > 1:
         groups = [
-            {'name': '节点选择', 'type': 'select', 'proxies': ['⚡ 自动优选最快', '🛡️ 故障转移'] + names + ['DIRECT']},
+            {'name': MAIN_GROUP, 'type': 'select', 'proxies': ['⚡ 自动优选最快', '🛡️ 故障转移'] + names + ['DIRECT']},
             {'name': '⚡ 自动优选最快', 'type': 'url-test', 'proxies': names,
              'url': 'http://www.gstatic.com/generate_204', 'interval': 300, 'tolerance': 50},
             {'name': '🛡️ 故障转移', 'type': 'fallback', 'proxies': names,
              'url': 'http://www.gstatic.com/generate_204', 'interval': 300},
-            {'name': '国内直连', 'type': 'select', 'proxies': ['DIRECT', '节点选择']},
         ]
     else:
         groups = [
-            {'name': '节点选择', 'type': 'select', 'proxies': (names + ['DIRECT']) if names else ['DIRECT']},
-            {'name': '国内直连', 'type': 'select', 'proxies': ['DIRECT', '节点选择']},
+            {'name': MAIN_GROUP, 'type': 'select', 'proxies': (names + ['DIRECT']) if names else ['DIRECT']},
         ]
+    if has_relays:
+        ai_proxies = relay_names + [MAIN_GROUP] + direct_names
+        groups.append({'name': AI_GROUP, 'type': 'select', 'proxies': ai_proxies})
+    groups.append({'name': '国内直连', 'type': 'select', 'proxies': ['DIRECT', MAIN_GROUP]})
     groups.extend(extra_groups)
     cfg = {
         'mixed-port': 7890,
@@ -1539,17 +1621,28 @@ def clash_config(nodes, relay_chains=(), airport_relays=(), local_nodes=()):
         'log-level': 'warning',
         'unified-delay': True,
         'tcp-concurrent': True,
+        'sniffer': {
+            'enable': True,
+            'force-dns-mapping': True,
+            'parse-pure-ip': True,
+            'sniff': {
+                'HTTP': {'ports': [80, '8080-8880'], 'override-destination': True},
+                'TLS': {'ports': [443, 8443]},
+                'QUIC': {'ports': [443, 8443]},
+            },
+            'skip-domain': ['Mijia Cloud', '+.push.apple.com'],
+        },
         'dns': AIRPORT_DNS_CONFIG,
         'proxies': all_proxies,
         'proxy-groups': groups,
-        'rules': list(CHINA_DIRECT_RULES),
+        'rules': _build_clash_rules(has_relays=has_relays),
     }
     if proxy_providers:
         cfg['proxy-providers'] = proxy_providers
     return cfg
 
 
-def _singbox_route_rules():
+def _singbox_route_rules(has_relays=False):
     """Convert CHINA_DIRECT_RULES into ordered sing-box route rules without external rule-set downloads."""
     rules = [{'ip_is_private': True, 'outbound': 'direct'}]
     type_map = {
@@ -1559,16 +1652,23 @@ def _singbox_route_rules():
         'IP-CIDR': 'ip_cidr',
         'IP-CIDR6': 'ip_cidr',
     }
+    cur_action = None
     cur_out = None
     cur_bucket = {}
 
     def flush():
-        if cur_out and cur_bucket:
-            rule = dict(cur_bucket)
+        if not cur_bucket:
+            return
+        rule = dict(cur_bucket)
+        if cur_action == 'reject':
+            rule['action'] = 'reject'
+        elif cur_out:
             rule['outbound'] = cur_out
-            rules.append(rule)
+        else:
+            return
+        rules.append(rule)
 
-    for raw in CHINA_DIRECT_RULES:
+    for raw in _build_clash_rules(has_relays=has_relays):
         parts = raw.split(',')
         if len(parts) < 3:
             continue
@@ -1578,12 +1678,19 @@ def _singbox_route_rules():
         sb_key = type_map.get(rtype)
         if not sb_key:
             continue
-        out = 'direct' if target == 'DIRECT' else '节点选择'
+        if target == 'REJECT':
+            action, out = 'reject', None
+        elif target == 'DIRECT':
+            action, out = None, 'direct'
+        elif target == AI_GROUP and has_relays:
+            action, out = None, AI_GROUP
+        else:
+            action, out = None, MAIN_GROUP
         if rtype == 'DOMAIN-SUFFIX' and val in ('cn', 'local', 'lan'):
             val = '.' + val
-        if out != cur_out:
+        if (action, out) != (cur_action, cur_out):
             flush()
-            cur_out = out
+            cur_action, cur_out = action, out
             cur_bucket = {}
         cur_bucket.setdefault(sb_key, []).append(val)
     flush()
@@ -1594,12 +1701,15 @@ def singbox_client_config(nodes, relay_chains=(), airport_relays=(), local_nodes
     """Build a standard sing-box client profile compatible with SFA / SFI / SFM / SFX."""
     outbounds = []
     names = []
+    relay_names = []
+    direct_names = []
     by_name = {}
     for n in nodes:
         o = outbound(n, local=False)
         o['tag'] = n['name']
         outbounds.append(o)
         names.append(n['name'])
+        direct_names.append(n['name'])
         by_name[n['name']] = n
     for chain in relay_chains or ():
         front = chain.get('front')
@@ -1615,8 +1725,9 @@ def singbox_client_config(nodes, relay_chains=(), airport_relays=(), local_nodes
         ro['tag'] = chain_name
         outbounds.append(ro)
         names.append(chain_name)
+        relay_names.append(chain_name)
 
-    used_names = set(names) | {'节点选择', '⚡ 自动优选最快', 'direct', 'mixed-in'}
+    used_names = set(names) | {MAIN_GROUP, AI_GROUP, '⚡ 自动优选最快', 'direct', 'mixed-in'}
     relay_targets = list(local_nodes) if local_nodes else [
         n for n in nodes if not n.get('external') and not n.get('cf_domain')
     ]
@@ -1657,9 +1768,11 @@ def singbox_client_config(nodes, relay_chains=(), airport_relays=(), local_nodes
             ro['tag'] = rname
             airport_relay_outbounds.append(ro)
             names.append(rname)
+            relay_names.append(rname)
 
+    has_relays = bool(relay_names)
     selector_list = (['⚡ 自动优选最快'] + names + ['direct']) if len(names) > 1 else ((names + ['direct']) if names else ['direct'])
-    groups = [{'type': 'selector', 'tag': '节点选择', 'outbounds': selector_list}]
+    groups = [{'type': 'selector', 'tag': MAIN_GROUP, 'outbounds': selector_list}]
     if len(names) > 1:
         groups.append({
             'type': 'urltest',
@@ -1669,13 +1782,15 @@ def singbox_client_config(nodes, relay_chains=(), airport_relays=(), local_nodes
             'interval': '3m',
             'tolerance': 50,
         })
+    if has_relays:
+        groups.append({'type': 'selector', 'tag': AI_GROUP, 'outbounds': relay_names + [MAIN_GROUP] + direct_names})
     return {
         'log': {'level': 'warn', 'timestamp': True},
         'inbounds': [{'type': 'mixed', 'tag': 'mixed-in', 'listen': '127.0.0.1', 'listen_port': 7890}],
         'outbounds': groups + extra_groups + outbounds + airport_relay_outbounds + extra_front_outbounds + [{'type': 'direct', 'tag': 'direct'}],
         'route': {
-            'rules': _singbox_route_rules(),
-            'final': '节点选择',
+            'rules': _singbox_route_rules(has_relays=has_relays),
+            'final': MAIN_GROUP,
         },
     }
 

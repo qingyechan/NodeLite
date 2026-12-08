@@ -227,7 +227,7 @@ def lock():
         yield
 
 
-RESERVED_PROXY_NAMES = {'节点选择', '⚡ 自动优选最快', '🛡️ 故障转移', '国内直连', 'DIRECT', 'REJECT', 'direct'}
+RESERVED_PROXY_NAMES = {'节点选择', 'AI与干净出口', '⚡ 自动优选最快', '🛡️ 故障转移', '国内直连', 'DIRECT', 'REJECT', 'direct'}
 
 
 def check_ports(nodes, previous, extra_reserved_internal=(), extra_reserved_public=()):
