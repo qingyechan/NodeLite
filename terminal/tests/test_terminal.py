@@ -796,7 +796,7 @@ class V030OptimizationTests(unittest.TestCase):
                         install_dir=opt_dir,
                     )
                     self.assertTrue(res_real['updated'])
-                    self.assertEqual(res_real['currentVersion'], '0.3.6')
+                    self.assertEqual(res_real['currentVersion'], '0.3.7')
 
     def test_multi_client_subscription_user_agent_and_protocol_formats(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1255,11 +1255,12 @@ class V030OptimizationTests(unittest.TestCase):
         self.assertIn('socks5://', p.uri(s1))
 
         b64_auth = base64.urlsafe_b64encode(b'u1:p2').decode().rstrip('=')
-        s2 = p.parse_node_uri(f'socks://{b64_auth}@198.51.100.7:1080', custom_name='B64Socks')
+        s2 = p.parse_node_uri(f'socks://{b64_auth}@198.51.100.7:1080?udp=0', custom_name='B64Socks')
         self.assertEqual(s2['protocol'], 'socks5')
         self.assertEqual(s2['username'], 'u1')
         self.assertEqual(s2['password'], 'p2')
-        self.assertEqual(p.uri(s2), 'socks5://u1:p2@198.51.100.7:1080#B64Socks')
+        self.assertFalse(s2['udp'])
+        self.assertEqual(p.uri(s2), 'socks5://u1:p2@198.51.100.7:1080?udp=0#B64Socks')
 
         yaml_payload = (
             "proxies:\n"
@@ -1275,6 +1276,8 @@ class V030OptimizationTests(unittest.TestCase):
         front = p.new_node('vless', 'HK-Entry', '203.0.113.10', 443, 63304, private_key='a'*43, public_key='b'*43)
         chain = {'name': '🔗 HK中转US住宅', 'front': 'HK-Entry', 'exit': 'US-Socks5'}
         clash_cfg = p.clash_config([front, s1], relay_chains=[chain])
+        urltest = next(g for g in clash_cfg['proxy-groups'] if g['name'] == '⚡ 自动优选最快')
+        self.assertEqual(urltest['url'], 'https://www.gstatic.com/generate_204')
         by_name = {px['name']: px for px in clash_cfg['proxies']}
         self.assertEqual(by_name['US-Socks5']['type'], 'socks5')
         self.assertEqual(by_name['US-Socks5']['username'], 'OVH4063')

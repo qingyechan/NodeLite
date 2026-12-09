@@ -26,7 +26,7 @@ from protocols import (
     valid_sub_url,
 )
 
-VERSION = '0.3.6'
+VERSION = '0.3.7'
 
 
 def ask(label, default=''):

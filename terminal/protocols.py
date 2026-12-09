@@ -424,6 +424,7 @@ def parse_node_uri(raw_uri, custom_name=None):
         else:
             password = ''
         name = valid_name(custom_name or frag_name or f'外部SOCKS5-{host}:{port}')
+        udp_on = q.get('udp', '1').lower() not in ('0', 'false', 'no')
         return dict(
             id='ext-' + secrets.token_hex(5),
             external=True,
@@ -435,7 +436,7 @@ def parse_node_uri(raw_uri, custom_name=None):
             sni='www.microsoft.com',
             username=username,
             password=password,
-            udp=True,
+            udp=udp_on,
             raw_uri=text if not custom_name else '',
         )
 
@@ -495,9 +496,10 @@ def uri(n):
     elif p == 'socks5':
         user = quote(n.get('username', ''), safe='')
         pw = quote(n.get('password', ''), safe='')
+        qs = '?udp=0' if n.get('udp') is False else ''
         if user or pw:
-            return f'socks5://{user}:{pw}@{address}#{quote(n["name"], safe="")}'
-        return f'socks5://{address}#{quote(n["name"], safe="")}'
+            return f'socks5://{user}:{pw}@{address}{qs}#{quote(n["name"], safe="")}'
+        return f'socks5://{address}{qs}#{quote(n["name"], safe="")}'
     else:
         auth = quote(n['password'], safe='')
         if p == 'tuic':
@@ -1803,7 +1805,7 @@ def clash_config(nodes, relay_chains=(), airport_relays=(), local_nodes=(), rule
                 'name': auto_group,
                 'type': 'url-test',
                 'use': [prov_key],
-                'url': 'http://www.gstatic.com/generate_204',
+                'url': 'https://www.gstatic.com/generate_204',
                 'interval': 300,
                 'tolerance': 50,
             })
@@ -1819,7 +1821,7 @@ def clash_config(nodes, relay_chains=(), airport_relays=(), local_nodes=(), rule
                     'name': auto_group,
                     'type': 'url-test',
                     'proxies': front_names,
-                    'url': 'http://www.gstatic.com/generate_204',
+                    'url': 'https://www.gstatic.com/generate_204',
                     'interval': 300,
                     'tolerance': 50,
                 })
@@ -1842,9 +1844,9 @@ def clash_config(nodes, relay_chains=(), airport_relays=(), local_nodes=(), rule
         groups = [
             {'name': MAIN_GROUP, 'type': 'select', 'proxies': ['⚡ 自动优选最快', '🛡️ 故障转移'] + names + ['DIRECT']},
             {'name': '⚡ 自动优选最快', 'type': 'url-test', 'proxies': names,
-             'url': 'http://www.gstatic.com/generate_204', 'interval': 300, 'tolerance': 50},
+             'url': 'https://www.gstatic.com/generate_204', 'interval': 300, 'tolerance': 50},
             {'name': '🛡️ 故障转移', 'type': 'fallback', 'proxies': names,
-             'url': 'http://www.gstatic.com/generate_204', 'interval': 300},
+             'url': 'https://www.gstatic.com/generate_204', 'interval': 300},
         ]
     else:
         groups = [
