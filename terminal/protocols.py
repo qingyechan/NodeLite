@@ -1755,7 +1755,7 @@ def _build_mrs_clash_rules(enable_ai_group=False):
 
 def clash_config(nodes, relay_chains=(), airport_relays=(), local_nodes=(), ruleset_base=''):
     # JSON is valid YAML 1.2; avoids PyYAML or a hand-written YAML serializer.
-    base_proxies = [clash_proxy(n) for n in nodes]
+    base_proxies = [clash_proxy(n) for n in nodes if not n.get('relay_only')]
     relay_proxies = build_relay_proxies(nodes, relay_chains)
     exit_proxies = base_proxies + relay_proxies
     names = [p['name'] for p in exit_proxies]
@@ -1961,12 +1961,14 @@ def singbox_client_config(nodes, relay_chains=(), airport_relays=(), local_nodes
     direct_names = []
     by_name = {}
     for n in nodes:
+        by_name[n['name']] = n
+        if n.get('relay_only'):
+            continue
         o = outbound(n, local=False)
         o['tag'] = n['name']
         outbounds.append(o)
         names.append(n['name'])
         direct_names.append(n['name'])
-        by_name[n['name']] = n
     for chain in relay_chains or ():
         front = chain.get('front')
         exit_name = chain.get('exit')
@@ -2066,7 +2068,8 @@ def subscription_bundle(nodes, title='NodeLite', userinfo='', generation=None, r
     yaml_text = json.dumps(clash_cfg, ensure_ascii=False, indent=2) + '\n'
     yaml_mrs_text = json.dumps(clash_mrs_cfg, ensure_ascii=False, indent=2) + '\n'
     singbox_text = json.dumps(sb_cfg, ensure_ascii=False, indent=2) + '\n'
-    raw_links = '\n'.join(uri(n) for n in nodes) + ('\n' if nodes else '')
+    visible_nodes = [n for n in nodes if not n.get('relay_only')]
+    raw_links = '\n'.join(uri(n) for n in visible_nodes) + ('\n' if visible_nodes else '')
     b64_links = base64.b64encode(raw_links.strip().encode('utf-8')).decode('ascii')
     manual_relay_count = len(build_relay_proxies(nodes, relay_chains))
     airport_relay_count = sum(1 for p in clash_cfg['proxies'] if p.get('dialer-proxy')) - manual_relay_count

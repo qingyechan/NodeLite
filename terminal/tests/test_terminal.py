@@ -796,7 +796,7 @@ class V030OptimizationTests(unittest.TestCase):
                         install_dir=opt_dir,
                     )
                     self.assertTrue(res_real['updated'])
-                    self.assertEqual(res_real['currentVersion'], '0.3.5')
+                    self.assertEqual(res_real['currentVersion'], '0.3.6')
 
     def test_multi_client_subscription_user_agent_and_protocol_formats(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1308,6 +1308,23 @@ class V030OptimizationTests(unittest.TestCase):
                 self.assertEqual(rc['exit'], 'US-Res')
                 sub_yaml = json.loads((root/'sub'/'current'/'clash.yaml').read_text(encoding='utf-8'))
                 self.assertIn(rc['name'], [px['name'] for px in sub_yaml['proxies']])
+
+                # 4. relay_only external node stays hidden from bare proxy lists, leaving only HK + pre-chained US
+                added2 = rt.add_external_node('socks5://OVH4063:pw1@15.204.89.179:1178#US-Hidden', relay_only=True)
+                self.assertTrue(added2.get('relay_only'))
+                rc2 = rt.add_relay_chain('HK-Entry', 'US-Hidden', chain_name='🇺🇸 美国静态IP (HK中转)')
+                sub_mrs = json.loads((root/'sub'/'current'/'clash-mrs.yaml').read_text(encoding='utf-8'))
+                px_names = [px['name'] for px in sub_mrs['proxies']]
+                self.assertIn('HK-Entry', px_names)
+                self.assertIn('🇺🇸 美国静态IP (HK中转)', px_names)
+                self.assertNotIn('US-Hidden', px_names)
+                main_group = next(g for g in sub_mrs['proxy-groups'] if g['name'] == '节点选择')
+                self.assertIn('🇺🇸 美国静态IP (HK中转)', main_group['proxies'])
+                self.assertNotIn('US-Hidden', main_group['proxies'])
+                sb_rel = json.loads((root/'sub'/'current'/'singbox.json').read_text(encoding='utf-8'))
+                sb_tags = [o['tag'] for o in sb_rel['outbounds']]
+                self.assertIn('🇺🇸 美国静态IP (HK中转)', sb_tags)
+                self.assertNotIn('US-Hidden', sb_tags)
 
     def test_clash_ruleset_and_dns_group_invariants(self):
         front = p.new_node('vless', 'HK-Entry', '203.0.113.10', 443, 63304, private_key='a'*43, public_key='b'*43)

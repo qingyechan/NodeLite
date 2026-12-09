@@ -1087,10 +1087,12 @@ def effective_subscription_nodes(nodes=None, sub_cfg=None, ext_cfg=None):
     return native_nodes + ext_nodes + cf_nodes, relay_chains
 
 
-def add_external_node(raw_uri, custom_name=''):
+def add_external_node(raw_uri, custom_name='', relay_only=False):
     """Parse and add an external VPS node URI into the aggregated subscription."""
     with lock():
         node = parse_node_uri(raw_uri, custom_name=custom_name or None)
+        if relay_only:
+            node['relay_only'] = True
         ext_cfg = load_external_config()
         local_names = {n['name'] for n in load_state()['nodes']}
         ext_names = {n['name'] for n in ext_cfg['external_nodes']}

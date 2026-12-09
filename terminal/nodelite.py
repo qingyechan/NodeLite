@@ -26,7 +26,7 @@ from protocols import (
     valid_sub_url,
 )
 
-VERSION = '0.3.5'
+VERSION = '0.3.6'
 
 
 def ask(label, default=''):
@@ -251,7 +251,8 @@ def show_links():
     if ext_nodes:
         print('\n【已聚合的其他 VPS 外部节点】')
         for ext in ext_nodes:
-            print(f"  - {ext['name']} ({ext['protocol']} | {ext['host']}:{ext['public_port']})")
+            ro_tag = ' | 仅链式落地' if ext.get('relay_only') else ''
+            print(f"  - {ext['name']} ({ext['protocol']} | {ext['host']}:{ext['public_port']}{ro_tag})")
             print('    ' + uri(ext))
     if relay_chains:
         print('\n【已配置的链式落地代理 (dialer-proxy)】')
@@ -660,7 +661,8 @@ def external_nodes_menu():
     if choice == '4':
         raw = ask('粘贴另一台 VPS 的单节点分享链接 (vless/vmess/hysteria2/hy2/tuic/trojan/ss/socks5)')
         cname = ask('自定义显示名称（直接回车则使用链接自带名称）', '')
-        added = rt.add_external_node(raw, custom_name=cname)
+        only_relay = ask('是否仅作链式落地使用（不在订阅列表中单独暴露裸节点）(y/N)', 'n').lower() in ('y', 'yes', '1', 'true', '是')
+        added = rt.add_external_node(raw, custom_name=cname, relay_only=only_relay)
         clear_exports()
         print(f"已聚合外部节点：{added['name']} ({added['protocol']} | {added['host']}:{added['public_port']})，在线订阅已自动同步！")
         return
@@ -972,6 +974,7 @@ def main():
     parser.add_argument('--cycle-end', default='')
     parser.add_argument('--nic', default='')
     parser.add_argument('--no-track-nic', action='store_true')
+    parser.add_argument('--relay-only', action='store_true')
     parser.add_argument('--clear', action='store_true')
     args = parser.parse_args()
     require_root()
@@ -1054,7 +1057,7 @@ def main():
             summaries = [{**{k: v for k, v in a.items() if k != 'nodes'}, 'url': rt.mask_sub_url(a.get('url'))} for a in res_list]
             print(json.dumps(summaries, ensure_ascii=False, indent=2))
         elif args.uri:
-            res = rt.add_external_node(args.uri, custom_name=args.name)
+            res = rt.add_external_node(args.uri, custom_name=args.name, relay_only=args.relay_only)
             print(json.dumps(res, ensure_ascii=False, indent=2))
         elif args.front and args.exit_node:
             res = rt.add_relay_chain(args.front, args.exit_node, chain_name=args.name)
