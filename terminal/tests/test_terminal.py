@@ -796,7 +796,7 @@ class V030OptimizationTests(unittest.TestCase):
                         install_dir=opt_dir,
                     )
                     self.assertTrue(res_real['updated'])
-                    self.assertEqual(res_real['currentVersion'], '0.3.4')
+                    self.assertEqual(res_real['currentVersion'], '0.3.5')
 
     def test_multi_client_subscription_user_agent_and_protocol_formats(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1242,6 +1242,102 @@ class V030OptimizationTests(unittest.TestCase):
                 with patch.object(nl, 'ask', side_effect=lambda *a, **kw: next(answers)):
                     nl.configure_billing_flow(allow_clear=True)
                 self.assertIn('total=1099511627776', rt._billing_userinfo(root))
+
+    def test_socks5_external_node_relay_chain_and_subscription_formats(self):
+        # 1. Parse plaintext socks5://, base64 socks://, and Clash YAML type: socks5
+        s1 = p.parse_node_uri('socks5://OVH4063:Vp8yrDCN%231@15.204.89.179:1178#US-Socks5')
+        self.assertEqual(s1['protocol'], 'socks5')
+        self.assertEqual(s1['username'], 'OVH4063')
+        self.assertEqual(s1['password'], 'Vp8yrDCN#1')
+        self.assertEqual(s1['host'], '15.204.89.179')
+        self.assertEqual(s1['public_port'], 1178)
+        self.assertTrue(s1['udp'])
+        self.assertIn('socks5://', p.uri(s1))
+
+        b64_auth = base64.urlsafe_b64encode(b'u1:p2').decode().rstrip('=')
+        s2 = p.parse_node_uri(f'socks://{b64_auth}@198.51.100.7:1080', custom_name='B64Socks')
+        self.assertEqual(s2['protocol'], 'socks5')
+        self.assertEqual(s2['username'], 'u1')
+        self.assertEqual(s2['password'], 'p2')
+        self.assertEqual(p.uri(s2), 'socks5://u1:p2@198.51.100.7:1080#B64Socks')
+
+        yaml_payload = (
+            "proxies:\n"
+            "  - { name: 住宅US-SOCKS, type: socks5, server: 15.204.89.179, port: 1178, username: OVH4063, password: pw1, udp: false }\n"
+            "  - { name: 住宅US-HY2, type: hysteria2, server: 15.204.89.179, port: 8541, password: pw1, sni: www.cloudflare.com, skip-cert-verify: true }\n"
+        )
+        parsed = p.parse_subscription_content(yaml_payload)
+        self.assertEqual([n['protocol'] for n in parsed], ['socks5', 'hysteria2'])
+        self.assertFalse(parsed[0]['udp'])
+        self.assertEqual(parsed[0]['username'], 'OVH4063')
+
+        # 2. Relay chain from local HK node -> external SOCKS5 landing node in Clash & sing-box
+        front = p.new_node('vless', 'HK-Entry', '203.0.113.10', 443, 63304, private_key='a'*43, public_key='b'*43)
+        chain = {'name': '🔗 HK中转US住宅', 'front': 'HK-Entry', 'exit': 'US-Socks5'}
+        clash_cfg = p.clash_config([front, s1], relay_chains=[chain])
+        by_name = {px['name']: px for px in clash_cfg['proxies']}
+        self.assertEqual(by_name['US-Socks5']['type'], 'socks5')
+        self.assertEqual(by_name['US-Socks5']['username'], 'OVH4063')
+        self.assertEqual(by_name['🔗 HK中转US住宅']['type'], 'socks5')
+        self.assertEqual(by_name['🔗 HK中转US住宅']['dialer-proxy'], 'HK-Entry')
+
+        sb_cfg = p.singbox_client_config([front, s1], relay_chains=[chain])
+        sb_by_tag = {o['tag']: o for o in sb_cfg['outbounds']}
+        self.assertEqual(sb_by_tag['US-Socks5']['type'], 'socks')
+        self.assertEqual(sb_by_tag['US-Socks5']['version'], '5')
+        self.assertEqual(sb_by_tag['🔗 HK中转US住宅']['detour'], 'HK-Entry')
+
+        # 3. Runtime add_external_node + add_relay_chain works end-to-end with socks5://
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/'nodelite'
+            with patch.object(rt, 'ROOT', root), \
+                 patch.object(rt, 'CORE', Path(tmp)/'sing-box'), \
+                 patch.object(rt, 'checked', return_value=''), \
+                 patch.object(rt, 'service', return_value=True), \
+                 patch.object(rt, 'service_enabled', return_value=True), \
+                 patch.object(rt, 'enable_service'), \
+                 patch.object(rt, 'service_name', return_value=True), \
+                 patch.object(rt, 'enable_service_name'), \
+                 patch.object(rt, 'install_sub_unit'):
+                front_rt = p.new_node('vless', 'HK-Entry', '203.0.113.10', rt.free_tcp_port(), 63304, private_key='a'*43, public_key='b'*43)
+                rt.commit([front_rt])
+                rt.configure_subscription('203.0.113.10', rt.free_tcp_port(), 57191, start_daemon=False)
+                added = rt.add_external_node('socks5://OVH4063:pw1@15.204.89.179:1178#US-Res')
+                self.assertEqual(added['protocol'], 'socks5')
+                rc = rt.add_relay_chain('HK-Entry', 'US-Res')
+                self.assertEqual(rc['exit'], 'US-Res')
+                sub_yaml = json.loads((root/'sub'/'current'/'clash.yaml').read_text(encoding='utf-8'))
+                self.assertIn(rc['name'], [px['name'] for px in sub_yaml['proxies']])
+
+    def test_clash_ruleset_and_dns_group_invariants(self):
+        front = p.new_node('vless', 'HK-Entry', '203.0.113.10', 443, 63304, private_key='a'*43, public_key='b'*43)
+        ext = p.parse_node_uri('socks5://u:p@15.204.89.179:1178#US-Socks5')
+        for enable_ai_pair in ([front], [front, ext]):
+            # MRS mode: every rule-set in dns & rules must exist in rule-providers, and every DNS #group must exist in proxy-groups
+            mrs_cfg = p.clash_config(enable_ai_pair, ruleset_base='http://203.0.113.10:57191/s/tok/ruleset')
+            providers = set(mrs_cfg['rule-providers'].keys())
+            group_names = {g['name'] for g in mrs_cfg['proxy-groups']} | {'DIRECT', 'REJECT'}
+            for k, v in mrs_cfg['dns']['nameserver-policy'].items():
+                if k.startswith('rule-set:'):
+                    self.assertIn(k.split(':', 1)[1], providers)
+                vals = v if isinstance(v, list) else [v]
+                for entry in vals:
+                    if isinstance(entry, str) and '#' in entry:
+                        self.assertIn(entry.split('#', 1)[1], group_names)
+            for rule in mrs_cfg['rules']:
+                parts = rule.split(',')
+                if parts[0] == 'RULE-SET':
+                    self.assertIn(parts[1], providers)
+                if parts[0] != 'MATCH':
+                    self.assertIn(parts[2], group_names)
+                else:
+                    self.assertIn(parts[1], group_names)
+
+            # Classic mode: must NOT emit rule-providers or any rule-set: / RULE-SET references
+            cls_cfg = p.clash_config(enable_ai_pair, ruleset_base='')
+            self.assertNotIn('rule-providers', cls_cfg)
+            self.assertFalse(any(k.startswith('rule-set:') for k in cls_cfg['dns']['nameserver-policy']))
+            self.assertFalse(any(r.startswith('RULE-SET,') for r in cls_cfg['rules']))
 
 
 if __name__ == '__main__':

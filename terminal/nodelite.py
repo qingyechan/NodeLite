@@ -26,7 +26,7 @@ from protocols import (
     valid_sub_url,
 )
 
-VERSION = '0.3.4'
+VERSION = '0.3.5'
 
 
 def ask(label, default=''):
@@ -658,7 +658,7 @@ def external_nodes_menu():
         print(f"已移除机场订阅中转：{removed['name']}，在线订阅已自动同步。")
         return
     if choice == '4':
-        raw = ask('粘贴另一台 VPS 的单节点分享链接 (vless/vmess/hysteria2/hy2/tuic/trojan/ss)')
+        raw = ask('粘贴另一台 VPS 的单节点分享链接 (vless/vmess/hysteria2/hy2/tuic/trojan/ss/socks5)')
         cname = ask('自定义显示名称（直接回车则使用链接自带名称）', '')
         added = rt.add_external_node(raw, custom_name=cname)
         clear_exports()

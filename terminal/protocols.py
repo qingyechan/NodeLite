@@ -141,7 +141,7 @@ def outbound(n, local=False):
     p = n['protocol']
     cf = n.get('cf_domain', '') if (p == 'vmess' and not local) else ''
     cf_server = (n.get('cf_ip') or cf) if cf else ''
-    o = dict(type={'ss2022': 'shadowsocks'}.get(p, p), tag='proxy',
+    o = dict(type={'ss2022': 'shadowsocks', 'socks5': 'socks'}.get(p, p), tag='proxy',
              server=('::1' if ':' in n['host'] else '127.0.0.1') if local else (cf_server or n['host']),
              server_port=n['port'] if local else (443 if cf else n['public_port']))
     if p == 'vless':
@@ -190,6 +190,12 @@ def outbound(n, local=False):
             o.update(uuid=n['uuid'], congestion_control='cubic')
     elif p == 'ss2022':
         o.update(method=n.get('ss_method', '2022-blake3-aes-128-gcm'), password=n['ss_password'])
+    elif p == 'socks5':
+        o['version'] = '5'
+        if n.get('username'):
+            o['username'] = n['username']
+        if n.get('password'):
+            o['password'] = n['password']
     else:
         net = (n.get('net') or 'ws').lower()
         host_hdr = cf or n.get('ws_host') or n['sni']
@@ -219,10 +225,10 @@ def _b64_decode_padded(value):
 
 
 def parse_node_uri(raw_uri, custom_name=None):
-    """Parse a single-node URI (vless/vmess/hysteria2/hy2/tuic/trojan/ss) from another VPS."""
+    """Parse a single-node URI (vless/vmess/hysteria2/hy2/tuic/trojan/ss/socks5/socks) from another VPS."""
     text = str(raw_uri or '').strip()
     if not text or '://' not in text:
-        raise ValueError('无效的节点分享链接，需以 vless://、vmess://、hysteria2://、hy2://、tuic://、trojan:// 或 ss:// 开头')
+        raise ValueError('无效的节点分享链接，需以 vless://、vmess://、hysteria2://、hy2://、tuic://、trojan://、ss:// 或 socks5:// 开头')
     scheme, _ = text.split('://', 1)
     scheme = scheme.lower()
     if scheme == 'vmess':
@@ -261,16 +267,18 @@ def parse_node_uri(raw_uri, custom_name=None):
         )
         return node
 
-    if scheme == 'ss':
-        raw_body = text[len('ss://'):]
+    if scheme in ('ss', 'socks', 'socks5'):
+        raw_body = text[len(scheme) + 3:]
         frag_name = ''
         if '#' in raw_body:
             raw_body, frag_part = raw_body.split('#', 1)
             frag_name = unquote(frag_part).strip()
-        if '@' not in raw_body:
+        core_body = raw_body.split('?', 1)[0]
+        if '@' not in raw_body and (scheme == 'ss' or ':' not in core_body):
             try:
-                decoded = _b64_decode_padded(raw_body.split('?', 1)[0]).decode('utf-8')
-                text = 'ss://' + decoded + (('#' + quote(frag_name, safe='')) if frag_name else '')
+                decoded = _b64_decode_padded(core_body).decode('utf-8')
+                if '@' in decoded or ':' in decoded:
+                    text = f'{scheme}://' + decoded + (('#' + quote(frag_name, safe='')) if frag_name else '')
             except Exception:
                 pass
 
@@ -398,6 +406,39 @@ def parse_node_uri(raw_uri, custom_name=None):
             raw_uri=text if not custom_name else '',
         )
 
+    if scheme in ('socks', 'socks5'):
+        username = unquote(parsed.username or '')
+        if parsed.password is not None:
+            password = unquote(parsed.password)
+        elif ':' in username:
+            username, password = username.split(':', 1)
+        elif username:
+            try:
+                decoded = _b64_decode_padded(username).decode('utf-8')
+                if ':' in decoded:
+                    username, password = decoded.split(':', 1)
+                else:
+                    password = ''
+            except Exception:
+                password = ''
+        else:
+            password = ''
+        name = valid_name(custom_name or frag_name or f'外部SOCKS5-{host}:{port}')
+        return dict(
+            id='ext-' + secrets.token_hex(5),
+            external=True,
+            protocol='socks5',
+            name=name,
+            host=host,
+            port=port,
+            public_port=port,
+            sni='www.microsoft.com',
+            username=username,
+            password=password,
+            udp=True,
+            raw_uri=text if not custom_name else '',
+        )
+
     raise ValueError(f'暂不支持该节点协议：{scheme}')
 
 
@@ -451,6 +492,12 @@ def uri(n):
         method = n.get('ss_method', '2022-blake3-aes-128-gcm')
         auth = base64.urlsafe_b64encode((method+':'+n['ss_password']).encode()).decode().rstrip('=')
         return 'ss://'+auth+'@'+address+'#'+quote(n['name'], safe='')
+    elif p == 'socks5':
+        user = quote(n.get('username', ''), safe='')
+        pw = quote(n.get('password', ''), safe='')
+        if user or pw:
+            return f'socks5://{user}:{pw}@{address}#{quote(n["name"], safe="")}'
+        return f'socks5://{address}#{quote(n["name"], safe="")}'
     else:
         auth = quote(n['password'], safe='')
         if p == 'tuic':
@@ -485,7 +532,7 @@ def clash_proxy(n):
     cf = n.get('cf_domain', '') if p == 'vmess' else ''
     cf_server = (n.get('cf_ip') or cf) if cf else ''
     o = dict(name=n['name'], type={'ss2022': 'ss'}.get(p, p), server=cf_server or n['host'],
-             port=443 if cf else n['public_port'], udp=True)
+             port=443 if cf else n['public_port'], udp=bool(n.get('udp', True)) if p == 'socks5' else True)
     if p == 'vless':
         sec = n.get('security') or ('reality' if n.get('public_key') else 'none')
         net = (n.get('net') or 'tcp').lower()
@@ -526,6 +573,11 @@ def clash_proxy(n):
             o.update(uuid=n['uuid'], **{'congestion-controller': 'cubic', 'alpn': ['h3'], 'udp-relay-mode': 'native'})
     elif p == 'ss2022':
         o.update(cipher=n.get('ss_method', '2022-blake3-aes-128-gcm'), password=n['ss_password'])
+    elif p == 'socks5':
+        if n.get('username'):
+            o['username'] = n['username']
+        if n.get('password'):
+            o['password'] = n['password']
     else:
         net = (n.get('net') or 'ws').lower()
         host_hdr = cf or n.get('ws_host') or n['sni']
@@ -1261,6 +1313,8 @@ def _clash_dict_to_node(item):
         'hysteria2': 'hysteria2',
         'hy2': 'hysteria2',
         'tuic': 'tuic',
+        'socks5': 'socks5',
+        'socks': 'socks5',
     }
     proto = proto_map.get(ptype)
     if not proto:
@@ -1351,6 +1405,22 @@ def _clash_dict_to_node(item):
             ss_method=method,
             ss_password=password,
         )
+    if proto == 'socks5':
+        node = dict(
+            id='ext-' + secrets.token_hex(5),
+            external=True,
+            protocol='socks5',
+            name=name,
+            host=host,
+            port=port,
+            public_port=port,
+            sni='www.microsoft.com',
+            username=str(item.get('username') or ''),
+            password=str(item.get('password') or ''),
+        )
+        if 'udp' in item:
+            node['udp'] = bool(item.get('udp'))
+        return node
     if proto in ('trojan', 'hysteria2'):
         password = str(item.get('password') or '')
         if not password:
@@ -1438,7 +1508,7 @@ def parse_subscription_content(raw_text, filter_pattern=''):
 
     # 3. Try plain URI lines or Base64-encoded URI lines
     if not parsed_nodes:
-        uri_prefixes = ('vless://', 'vmess://', 'trojan://', 'ss://', 'hysteria2://', 'hy2://', 'tuic://')
+        uri_prefixes = ('vless://', 'vmess://', 'trojan://', 'ss://', 'hysteria2://', 'hy2://', 'tuic://', 'socks5://', 'socks://')
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         if not any(ln.lower().startswith(uri_prefixes) for ln in lines):
             compact = ''.join(lines)
