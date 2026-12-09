@@ -10,13 +10,13 @@ NodeLite 是一个运行在 Linux 终端下的代理节点部署与订阅管理�
 
 - **六协议支持与真实出站校验**：支持 VLESS Reality、VMess WebSocket、Trojan TLS、Shadowsocks 2022、Hysteria2、TUIC v5。每次创建节点或修改配置时，先执行 `sing-box check` 语法检查，再由本机临时客户端发起真实协议握手并访问 HTTPS 204 测试页，验证通过后才正式生效；若任一步骤失败则自动回滚至上一版配置。
 - **低内存占用**：管理程序仅使用 Python 3 标准库，无第三方依赖。`sing-box` 默认设置内存软上限（`GOMEMLIMIT=32MiB`），在线订阅服务采用小栈线程与只读快照设计，无节点时自动停止。
-- **自适应订阅与用量展示**：开启在线订阅后，服务端可根据客户端请求的 `User-Agent` 自动返回对应格式的配置，同一条订阅地址可直接在主流代理软件中使用；支持通过 `nl billing`（或菜单 `4 → 7`）配置套餐总流量、到期时间并自动累加网卡增量，在 FlClash 等客户端直接显示到期日期与流量进度条；节点增删、改名或换端口后订阅内容自动同步。
-- **内置国内直连与防污染分流规则**：导出的 Clash / Mihomo 与 Sing-box 客户端配置均内置完整的国内常见网站、主流 CDN、国内 AI 服务、操作系统连通性检测（Windows NCSI / Apple Captive）及局域网直连规则。针对 FlClash / Mihomo 系列客户端，订阅服务会自动从 `MetaCubeX/meta-rules-dat` 同步 19 组 `.mrs` 二进制规则集并在 VPS 本地缓存分发（规避国内客户端直连拉取超时，覆盖 `cn`、`geolocation-!cn`、`apple-cn`、`microsoft@cn`、`steam@cn`、`openai`、`anthropic`、`google-gemini` 等数万条规则），同时保留内置规则离线兜底与 `fallback-lazy-query`、`sniffer` 嗅探；当配置中存在多节点或链式/中转代理时，还会自动提供「AI与干净出口」与日常「节点选择」策略组。
+- **自适应订阅与用量展示**：开启在线订阅后，服务端可根据客户端请求的 `User-Agent` 自动返回对应格式的配置，同一条订阅地址可直接在主流代理软件中使用；支持在开启订阅时按引导配置或通过 `nl billing`（菜单 `4 → 7`）设置套餐总流量与到期时间并自动累加网卡增量，在 FlClash 等客户端直接显示到期日期与流量进度条；节点增删、改名或换端口后订阅内容自动同步。
+- **内置国内直连与防污染分流规则**：导出的 Clash / Mihomo 与 Sing-box 客户端配置均内置完整的国内常见网站、主流 CDN、国内 AI 服务、操作系统连通性检测（Windows NCSI / Apple Captive）及局域网直连规则（避免 `198.18.0.0/16` Fake-IP 与局部端口误拦截导致的 TUN 模式及热点共享断网）。针对 FlClash / Mihomo 系列客户端，订阅服务会自动从 `MetaCubeX/meta-rules-dat` 同步 19 组 `.mrs` 二进制规则集并在 VPS 本地缓存分发（规避国内客户端直连拉取超时，覆盖 `cn`、`geolocation-!cn`、`apple-cn`、`microsoft@cn`、`steam@cn`、`openai`、`anthropic`、`google-gemini` 等数万条规则），同时保留内置规则离线兜底、`https://www.gstatic.com/generate_204` 健康检查、`fallback-lazy-query` 与 `sniffer` 嗅探；对于不支持 `.mrs` 的旧版客户端或第三方中转面板，也可通过 `?flag=classic` 获取无外部规则集依赖的传统内联规则配置；当配置中存在多节点或链式/中转代理时，还会自动提供「AI与干净出口」与日常「节点选择」策略组。
 - **Reality 握手域名测速优选**：创建 VLESS Reality 节点时，自动并发测试当前服务器到各候选 TLS 1.3 域名的握手延迟，默认选用延迟最低的域名。
 - **三模式中转与被墙救援支持**：
   - **第三方机场订阅中转**：直接填入自备的机场订阅链接作为前置入口，串联连接本机任意协议节点（`VLESS Reality`、`Trojan`、`SS2022` 等），速度不受 Cloudflare 免费节点限速影响，并保留 VPS 原生 IP（同时支持 `VPS 解析写入` 与 `Clash proxy-providers` 客户端实时同步）；
   - **Cloudflare 隧道中转**：免费兜底方案，无需自备机场，支持临时隧道、固定命名隧道与 CDN 回源，且完全不影响原生直连节点质量；
-  - **多机单节点汇总与链式落地**：支持将其他 VPS 单节点链接汇总到同一订阅并建立 `dialer-proxy` / `detour` 链式代理。
+  - **多机单节点汇总与链式落地**：支持将其他 VPS 单节点链接（含 `socks5` 住宅/静态出口）汇总到同一订阅并建立 `dialer-proxy` / `detour` 链式代理，支持 `--relay-only` 隐藏未中转裸节点，实现单界面内直接切换直连节点与内置中转后的落地节点。
 - **在线更新**：支持通过 `nl update` 或菜单选项从 GitHub 拉取最新安装包并校验 SHA-256，更新管理脚本时不中断正在运行的节点服务。
 
 ---
@@ -31,7 +31,7 @@ NodeLite 提供单节点分享链接、本地导出文件以及在线自动更�
 | **通用节点订阅客户端** | v2rayN、v2rayNG、Shadowrocket、NekoBox、Quantumult X、Loon、Streisand、V2Box、Hiddify、PassWall | 标准 Base64 编码节点列表（支持六种协议及外部分享链接汇总；分流方式由客户端自身路由规则决定） |
 | **Sing-box 官方客户端** | Sing-box（SFA / SFI / SFM / Windows） | 标准 Sing-box 客户端 JSON 配置（含入站、出站、链式代理 `detour` 及同步的国内直连分流规则） |
 
-启用在线订阅后，菜单会同时列出适配不同软件的订阅地址；若在 v2rayN、Shadowrocket 等软件中直接填入 `.yaml` 结尾的订阅链接，服务端也会根据客户端标识自动返回 Base64 节点列表。
+启用在线订阅后，菜单会同时列出适配不同软件的订阅地址；若在 v2rayN、Shadowrocket 等软件中直接填入 `.yaml` 结尾的订阅链接，服务端也会根据客户端标识自动返回 Base64 节点列表。若需向不支持 `.mrs` 外部规则集的旧客户端或第三方聚合面板提供配置，可在订阅地址末尾追加 `?flag=classic` 以输出纯内联规则版本。
 
 ---
 
@@ -115,9 +115,9 @@ NodeLite 提供三种不同定位的中转方式，可根据实际情况单独�
 **适用场景**：手头有两台或以上 VPS，希望用国内直连速度快、延迟低的机器 A 作为“前置入口”，转发连接另一台直连较慢但解锁或 IP 质量更好的机器 B（“落地出口”），同时把多台机器汇总进同一个订阅地址管理。
 
 **操作步骤**：
-1. 在作为主管理机的 VPS 上打开菜单 `15`：
-   - 选 `4`：粘贴另一台 VPS（机器 B）的单节点分享链接（支持 `vless`、`vmess`、`hysteria2`、`hy2`、`tuic`、`trojan`、`ss` 的各类传输方式与 TLS/Reality 参数），即可将其合并到当前在线订阅中。
-   - 选 `5`：创建链式落地代理。按列表编号依次选择**前置入口节点**（机器 A）和**落地目标节点**（机器 B），确认名称后自动生成链式节点。
+1. 在作为主管理机的 VPS 上打开菜单 `15`（或使用 `nl external` 命令）：
+   - 选 `4`：粘贴另一台 VPS（机器 B）的单节点分享链接（支持 `vless`、`vmess`、`hysteria2`、`hy2`、`tuic`、`trojan`、`ss` 及 `socks5`/`socks` 各类参数；若上游 SOCKS5 不支持 UDP 转发，可在链接查询参数中附加 `?udp=0`），即可将其合并到当前在线订阅中；若仅希望该节点作为链式代理的最终落地出口而不单独暴露裸连接节点，可开启“仅作链式落地”选项（命令行加 `--relay-only`）。
+   - 选 `5`：创建链式落地代理。按列表编号依次选择**前置入口节点**（机器 A，如中转速度稳定的 `HK-Hy2` 或 `HK-Reality`）和**落地目标节点**（机器 B），确认名称后自动生成内置中转链路的独立节点，无需手动区分“入口组/出口组”即可在同一列表内自由切换直连与链式落地。
 2. 客户端刷新订阅即可使用：
    - Clash / Mihomo 系列客户端会自动生成带 `dialer-proxy` 字段的链式节点；
    - Sing-box 客户端会自动生成带 `detour` 字段的链式出站。
@@ -158,7 +158,7 @@ NAT 服务器通过服务商后台的“端口映射 / 端口转发”规则将�
 | `1` | 创建节点（支持环境检测、端口映射引导、Reality SNI 测速优选与出站实测） | `nl add --host ... --port ...` |
 | `2` | 查看与复制所有单节点链接、外部汇总节点、链式代理及在线订阅 URL | `nl links` |
 | `3` | 导出 `flclash.yaml`、`singbox.json`、`links.txt`、`subscription.txt` 至本地目录 | `nl export` |
-| `4` | 开启或管理在线订阅服务与中转救援（HTTP/HTTPS、令牌重置、Cloudflare 隧道、机场订阅中转） | `nl sub ...` |
+| `4` | 开启或管理在线订阅服务与中转救援（HTTP/HTTPS、流量与到期显示 `nl billing`、令牌重置、Cloudflare 隧道、机场订阅中转） | `nl sub ...` / `nl billing ...` |
 | `5` | 对所有已配置节点执行服务器端真实协议连通性自测 | `nl test` |
 | `6` | 查看各进程内存占用明细、证书剩余天数、端口监听状态及四步断连排查 | `nl doctor` |
 | `7` | 修改节点名称（保留原有 UUID、密码、密钥与端口） | — |
@@ -169,7 +169,7 @@ NAT 服务器通过服务商后台的“端口映射 / 端口转发”规则将�
 | `12` | 恢复至上一版保存的节点配置 | `nl rollback` |
 | `13` | 重启 NodeLite 核心与订阅服务 | `nl restart` |
 | `14` | 卸载 NodeLite 服务（配置目录自动重命名备份，不删除其他无关程序） | — |
-| `15` | 机场订阅中转连接本机 VPS、汇总其他 VPS 外部节点及 `dialer-proxy` / `detour` 链式代理 | `nl external ...` |
+| `15` | 机场订阅中转连接本机 VPS、汇总其他 VPS 外部节点（含 `socks5` 与 `--relay-only`）及 `dialer-proxy` / `detour` 链式代理 | `nl external ...` |
 | `16` | 从 GitHub 拉取最新版本并校验 SHA-256 在线更新（不中断正在运行的节点） | `nl update` |
 
 ---
@@ -182,6 +182,34 @@ NAT 服务器通过服务商后台的“端口映射 / 端口转发”规则将�
 2. **SSH 可以直连，但节点端口不通**：核对服务商后台的 NAT 映射表（确认公网端口与内部端口未填反、协议类型 TCP/UDP 一致）以及云安全组 / 系统防火墙放行状态。
 3. **内部自测通过，经海外代理测试节点端口也通，但本地直连 SSH 与节点端口全部超时（即使 Ping 仍通）**：说明服务器公网 IP 的跨境 TCP 直连已被阻断，节点配置本身正常；可在服务商后台更换 IP，或按上文“方式 A（机场订阅中转）”或“方式 B（Cloudflare 隧道）”恢复使用。
 4. **Hysteria2 / TUIC 节点不通**：确认服务商 NAT 转发规则与系统防火墙均已放行 UDP 协议，而非仅放行 TCP。
+
+---
+
+## 个人自定义与二次配置说明
+
+NodeLite 支持按个人网络环境与使用习惯进行多层级定制，互不冲突：
+
+1. **命令行与菜单参数定制（无需修改源码）**：
+   - 自由组合六种服务端入站协议、监听端口、Reality SNI 伪装域名与订阅端口。
+   - 通过 `nl external --uri "..." --relay-only` 与 `nl external --front ... --exit ... --name "..."` 自定义链式入口与隐藏裸节点，使客户端订阅列表仅呈现精简的直连与内置中转节点。
+   - 通过 `nl billing --total-gb ... --expire ...` 自定义订阅流量配额、到期日期及网卡实时增量累计方式。
+   - 通过订阅 URL 参数 `?flag=classic`、`?flag=singbox`、`?flag=links` 按客户端需要切换返回格式。
+2. **源码级规则与模板定制（个人 Fork / 二次开发）**：
+   - 分流规则与客户端策略组定义位于 [terminal/protocols.py](terminal/protocols.py)（内联直连规则 `CHINA_DIRECT_RULES`、`.mrs` 规则集清单 `RULESET_SPECS`、Clash 策略组结构 `clash_config` 与 Sing-box 配置生成 `singbox_client_config`）。
+   - 服务管理、订阅 HTTP/HTTPS 服务端点与在线更新源地址（`GITHUB_RAW_BASE`）位于 [terminal/runtime.py](terminal/runtime.py)。
+   - 修改完成后，运行 `python -B terminal/build.py` 即可重新生成单文件安装包 `dist/nodelite.run` 及 `dist/nodelite.run.sha256`；若需从个人 Fork 仓库执行 `nl update` 热更新，只需同步调整 `terminal/runtime.py` 中的 `GITHUB_RAW_BASE` 后提交构建产物即可。
+
+---
+
+## 版本更新记录（v0.3.1 – v0.3.7）
+
+- **v0.3.7**：将 Clash 配置内 `url-test`、`fallback` 与 `proxy-providers` 健康检查地址统一由 `http://www.gstatic.com/generate_204` 改为 `https://www.gstatic.com/generate_204`，解决 Mihomo 二次响应超时及明文 HTTP 测速失败问题；新增 `socks5://...?udp=0` 参数解析以兼容不支持 `UDP ASSOCIATE` 的上游代理。
+- **v0.3.6**：新增外部节点 `relay_only`（命令行 `--relay-only` 与菜单 `15 → 4` 交互开关），支持仅作为链式落地使用而不单独暴露裸节点，优化客户端单列表切换体验。
+- **v0.3.5**：新增 `socks5://` / `socks://` 及 Clash YAML `type: socks5` / `type: socks` 外部节点与 `dialer-proxy` / `detour` 链式落地支持；新增 Clash `.mrs` 规则集与 DNS 策略组引用一致性单元测试。
+- **v0.3.4**：首次交互开启在线订阅时增加可选的流量配额与到期时间配置引导。
+- **v0.3.3**：新增 `nl billing` 命令、菜单 `4 → 7` 管理界面及网卡流量实时增量统计，在订阅响应头输出 `Subscription-Userinfo`。
+- **v0.3.2**：支持自动同步 19 组 MetaCubeX `.mrs` 二进制规则集并在本地订阅端分发缓存，支持按 `User-Agent` 自适应或 `?flag=classic` 回退传统规则。
+- **v0.3.1**：修复 `198.18.0.0/16` Fake-IP 直连规则陷阱、系统联网检测（NCSI / Captive）DNS 分流及 TUN 热点断网问题；新增「AI与干净出口」分流策略组。
 
 ---
 

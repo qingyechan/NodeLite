@@ -71,13 +71,13 @@ curl -fsSL https://raw.githubusercontent.com/qingyechan/NodeLite/main/dist/nodel
 - **菜单 `3`（导出本地配置文件）**：在 `/etc/nodelite/exports/` 下生成 `flclash.yaml`、`singbox.json`、`links.txt` 与 `subscription.txt`，可通过 SFTP 下载至本地导入客户端。
 - **菜单 `4`（开启 / 管理在线订阅服务）**：
   - 启动轻量订阅服务 `nodelite-sub`，根据客户端 `User-Agent` 或路径后缀返回对应格式：
-    - Clash / Mihomo 系列（FlClash、Clash Verge Rev、Clash Party、CFW、Stash 等）：`http(s)://地址:公网端口/s/<令牌>/flclash.yaml`（兼容 `/clash.yaml` 与 `/sub`）
+    - Clash / Mihomo 系列（FlClash、Clash Verge Rev、Clash Party、CFW、Stash 等）：`http(s)://地址:公网端口/s/<令牌>/flclash.yaml`（兼容 `/clash.yaml` 与 `/sub`；支持 `.mrs` 二进制规则集缓存分发及 `?flag=classic` 传统内联规则输出）
     - 通用 Base64 订阅（v2rayN、v2rayNG、Shadowrocket、NekoBox、Quantumult X、Loon、Streisand 等）：`http(s)://地址:公网端口/s/<令牌>/links.txt`
     - Sing-box 官方客户端配置（SFA / SFI / SFM）：`http(s)://地址:公网端口/s/<令牌>/singbox.json`
     - 纯文本 URI 列表：`http(s)://地址:公网端口/s/<令牌>/raw.txt`
     - 快照校验清单：`http(s)://地址:公网端口/s/<令牌>/manifest.json`
   - **快照同步机制**：节点新增、改名、修改端口或删除时，通过原子目录切换自动更新订阅快照，无需重启订阅进程；当节点全部清空时自动停止订阅服务。
-  - **令牌与安全控制**：支持 HTTP、自有域名证书 HTTPS、自签证书 HTTPS 以及 Cloudflare 隧道（固定命名隧道、CDN 回源或免域名临时隧道）；支持随时重置访问令牌，使旧订阅地址立即失效。
+  - **用量与安全控制**：支持通过 `nl billing`（或菜单 `4 → 7`）输出 `Subscription-Userinfo` 流量与到期信息；支持 HTTP、自有域名证书 HTTPS、自签证书 HTTPS 以及 Cloudflare 隧道（固定命名隧道、CDN 回源或免域名临时隧道）；支持随时重置访问令牌，使旧订阅地址立即失效。
 
 ---
 
@@ -85,7 +85,7 @@ curl -fsSL https://raw.githubusercontent.com/qingyechan/NodeLite/main/dist/nodel
 
 - **菜单 `10`（梳理并清理旧版残留服务）**：自动检测历史遗留服务（如 `nodepilot-sing-box`、`subprogress-auto`、`subprogress-sub`、`nodepilot-subscription`）的运行状态、PID 与内存占用，先备份配置文件并提取旧订阅令牌，随后按确认结果停用对应旧服务。
 - **菜单 `11`（升级 / 校验 sing-box 核心）**：下载对应架构的核心压缩包并校验 SHA-256，替换前使用新核心校验现有配置文件，替换后对全部节点执行真实协议回环自测；若任一步骤异常则自动恢复备份核心。
-- **菜单 `15`（中转救援与外部节点聚合）**：支持填入第三方机场订阅链接作为前置中转连接本机 VPS（支持 VPS 解析写入与 Clash `proxy-providers` 自动同步两种模式，用于被墙 IP 救援或提速），也支持添加其他服务器单节点链接及 `dialer-proxy` / `detour` 链式代理。
+- **菜单 `15`（中转救援与外部节点聚合）**：支持填入第三方机场订阅链接作为前置中转连接本机 VPS（支持 VPS 解析写入与 Clash `proxy-providers` 自动同步两种模式，用于被墙 IP 救援或提速），也支持添加其他服务器单节点链接（含 `socks5://`、`?udp=0` 与 `--relay-only` 仅作链式落地模式）及 `dialer-proxy` / `detour` 链式代理。
 - **菜单 `16`（GitHub 在线更新）**：从官方仓库拉取最新 `nodelite.run` 与 `.sha256` 校验文件，校验通过后原子替换管理脚本。
 
 ---
